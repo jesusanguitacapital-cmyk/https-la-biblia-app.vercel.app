@@ -2,757 +2,270 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import './Office.css'
 
-type OfficeActivity = 'desk' | 'walk' | 'screen' | 'idle'
-type FurnitureKind = 'reception' | 'desk' | 'boardroom' | 'lounge' | 'plant' | 'screen' | 'server'
+type Activity = 'desk' | 'walk' | 'screen' | 'idle'
+type FurnitureKind = 'reception' | 'desk' | 'chair' | 'boardroom' | 'lounge' | 'plant' | 'screen' | 'server' | 'lamp'
+type Cell = { col: number; row: number }
 
-interface OfficePoint {
-  x: number
-  y: number
-}
-
-interface OfficeWorker {
+interface Worker {
   id: string
   name: string
   description: string
-  x: number
-  y: number
+  cell: Cell
   skin: string
   hair: string
   outfit: string
   accent: string
   accessory: 'none' | 'headset' | 'cap' | 'glasses'
-  activity: OfficeActivity
+  activity: Activity
 }
 
-interface OfficeFurniture {
+interface Furniture {
   id: string
   kind: FurnitureKind
   label: string
-  x: number
-  y: number
+  cell: Cell
   w: number
   h: number
   rotation: number
   color: string
 }
 
-interface OfficeRoom {
-  id: string
-  label: string
-  x: number
-  y: number
-  w: number
-  h: number
-  color: string
-}
-
 interface OfficeConfig {
-  player: OfficePoint
-  workers: OfficeWorker[]
-  furniture: OfficeFurniture[]
-  rooms: OfficeRoom[]
-  theme: {
-    floor: string
-    wall: string
-    accent: string
-  }
+  player: Cell
+  workers: Worker[]
+  furniture: Furniture[]
+  roomCols: number
+  roomRows: number
+  floorStyle: 'blue' | 'wood' | 'mint'
+  wallStyle: 'brick' | 'blue' | 'plum'
   ambientSound: boolean
 }
 
-interface OfficeViewProps {
-  onOpenJournal: () => void
-}
-
-type DragState = {
-  type: 'worker' | 'furniture' | 'room'
-  id: string
-  offsetX: number
-  offsetY: number
-}
+interface OfficeViewProps { onOpenJournal: () => void }
+type DragState = { type: 'worker' | 'furniture'; id: string; offsetCol: number; offsetRow: number }
 
 const OFFICE_STORAGE_KEY = 'jesus-anguita-capital-office-v1'
-const WORLD_LIMITS = { left: 3, right: 97, top: 7, bottom: 93 }
-const ACTIVITY_LABELS: Record<OfficeActivity, string> = {
-  desk: 'Trabajando',
-  walk: 'Recorriendo la oficina',
-  screen: 'Consultando una pantalla',
-  idle: 'En reposo',
-}
-const ACTIVITY_ICONS: Record<OfficeActivity, string> = {
-  desk: '⌁',
-  walk: '↔',
-  screen: '▣',
-  idle: '·',
-}
-const SKIN_OPTIONS = ['#f4c7a1', '#d89572', '#8f553c', '#f0b18a', '#b86f4b']
-const HAIR_OPTIONS = ['#17233b', '#4b2d23', '#8b5a2b', '#c47a3c', '#d9d9df']
-const OUTFIT_OPTIONS = ['#2459d6', '#1d8f78', '#b34775', '#6b45bf', '#c16c2b', '#293349']
+const MAX_COLS = 18
+const MAX_ROWS = 14
+const DEFAULT_COLS = 15
+const DEFAULT_ROWS = 11
+const TILE_X = 3.2
+const TILE_Y = 2.15
+const TILE_TOP = 18
+const SKINS = ['#f4c7a1', '#d89572', '#8f553c', '#f0b18a', '#b86f4b']
+const HAIR = ['#17233b', '#4b2d23', '#8b5a2b', '#c47a3c', '#d9d9df']
+const OUTFITS = ['#2459d6', '#1d8f78', '#b34775', '#6b45bf', '#c16c2b', '#293349']
+const ACTIVITIES: Activity[] = ['desk', 'screen', 'idle', 'walk']
+const ACTIVITY_LABELS: Record<Activity, string> = { desk: 'Trabajando', walk: 'Caminando', screen: 'En una pantalla', idle: 'En reposo' }
+const ACTIVITY_ICONS: Record<Activity, string> = { desk: '⌨', walk: '↔', screen: '▣', idle: '·' }
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+const id = (prefix: string) => `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`
+const keyOf = (cell: Cell) => `${cell.col},${cell.row}`
+const sameCell = (a: Cell, b: Cell) => a.col === b.col && a.row === b.row
+const distance = (a: Cell, b: Cell) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row))
 
-const createId = (prefix: string) => `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`
-
-const DEFAULT_WORKER_POSITIONS: OfficePoint[] = [
-  { x: 27, y: 29 },
-  { x: 39, y: 33 },
-  { x: 50, y: 31 },
-  { x: 62, y: 33 },
-  { x: 74, y: 30 },
-  { x: 30, y: 67 },
-  { x: 43, y: 70 },
-  { x: 56, y: 67 },
-  { x: 70, y: 70 },
-  { x: 83, y: 65 },
-]
-
-const createDefaultWorkers = (): OfficeWorker[] => {
-  const activities: OfficeActivity[] = ['desk', 'screen', 'idle', 'walk', 'desk', 'screen', 'desk', 'idle', 'walk', 'screen']
-  return DEFAULT_WORKER_POSITIONS.map((position, index) => ({
+const defaultWorkers = (): Worker[] => {
+  const cells = [{ col: 3, row: 2 }, { col: 5, row: 2 }, { col: 7, row: 2 }, { col: 9, row: 2 }, { col: 11, row: 2 }, { col: 3, row: 6 }, { col: 5, row: 6 }, { col: 7, row: 6 }, { col: 9, row: 6 }, { col: 11, row: 6 }]
+  return cells.map((cell, index) => ({
     id: `worker-${String(index + 1).padStart(2, '0')}`,
     name: `Trabajador ${String(index + 1).padStart(2, '0')}`,
-    description: 'Perfil pendiente de personalizar. Este personaje no tiene responsabilidades asignadas.',
-    x: position.x,
-    y: position.y,
-    skin: SKIN_OPTIONS[index % SKIN_OPTIONS.length],
-    hair: HAIR_OPTIONS[index % HAIR_OPTIONS.length],
-    outfit: OUTFIT_OPTIONS[index % OUTFIT_OPTIONS.length],
+    description: 'Perfil pendiente de personalizar. Este personaje es un NPC visual sin responsabilidades asignadas.',
+    cell, skin: SKINS[index % SKINS.length], hair: HAIR[index % HAIR.length], outfit: OUTFITS[index % OUTFITS.length],
     accent: ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa'][index % 5],
-    accessory: (['none', 'headset', 'cap', 'glasses', 'none'] as const)[index % 5],
-    activity: activities[index],
+    accessory: (['none', 'headset', 'cap', 'glasses', 'none'] as const)[index % 5], activity: ACTIVITIES[index % ACTIVITIES.length],
   }))
 }
 
-const createDefaultFurniture = (): OfficeFurniture[] => [
-  { id: 'reception-desk', kind: 'reception', label: 'Recepción', x: 12, y: 19, w: 17, h: 6, rotation: 0, color: '#b98a5d' },
-  { id: 'director-desk', kind: 'desk', label: 'Despacho del director', x: 76, y: 18, w: 12, h: 6, rotation: 0, color: '#55708f' },
-  { id: 'trading-table', kind: 'boardroom', label: 'Mesa de operaciones', x: 42, y: 45, w: 21, h: 7, rotation: 0, color: '#36506e' },
-  { id: 'meeting-table', kind: 'boardroom', label: 'Mesa de reuniones', x: 13, y: 54, w: 19, h: 7, rotation: 0, color: '#5d4b79' },
-  { id: 'lounge-sofa', kind: 'lounge', label: 'Zona de descanso', x: 74, y: 50, w: 15, h: 7, rotation: 0, color: '#2f8f8a' },
-  { id: 'admin-screen', kind: 'screen', label: 'Pantalla de administración', x: 14, y: 76, w: 10, h: 5, rotation: 0, color: '#405b79' },
-  { id: 'server-rack', kind: 'server', label: 'Infraestructura', x: 84, y: 77, w: 5, h: 10, rotation: 0, color: '#334155' },
-  { id: 'plant-left', kind: 'plant', label: 'Planta', x: 6, y: 31, w: 4, h: 4, rotation: 0, color: '#38b87c' },
-  { id: 'plant-right', kind: 'plant', label: 'Planta', x: 92, y: 34, w: 4, h: 4, rotation: 0, color: '#65c78b' },
+const defaultFurniture = (): Furniture[] => [
+  { id: 'reception', kind: 'reception', label: 'Recepción', cell: { col: 1, row: 1 }, w: 3, h: 1, rotation: 0, color: '#b67c4e' },
+  { id: 'director-desk', kind: 'desk', label: 'Despacho del director', cell: { col: 11, row: 1 }, w: 2, h: 1, rotation: 0, color: '#55708f' },
+  ...[2, 4, 6, 8, 10].map((col, index) => ({ id: `desk-${index}`, kind: 'desk' as const, label: 'Puesto de trabajo', cell: { col, row: 3 }, w: 2, h: 1, rotation: 0, color: '#345477' })),
+  { id: 'meeting', kind: 'boardroom', label: 'Mesa de reuniones', cell: { col: 5, row: 8 }, w: 5, h: 1, rotation: 0, color: '#614679' },
+  { id: 'sofa', kind: 'lounge', label: 'Sofá de descanso', cell: { col: 11, row: 8 }, w: 3, h: 1, rotation: 0, color: '#2c8a83' },
+  { id: 'screen', kind: 'screen', label: 'Pantalla financiera', cell: { col: 1, row: 8 }, w: 2, h: 1, rotation: 0, color: '#3e74a8' },
+  { id: 'plant-1', kind: 'plant', label: 'Planta', cell: { col: 0, row: 4 }, w: 1, h: 1, rotation: 0, color: '#3fc27f' },
+  { id: 'plant-2', kind: 'plant', label: 'Planta', cell: { col: 14, row: 4 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
+  { id: 'server', kind: 'server', label: 'Servidor', cell: { col: 13, row: 5 }, w: 1, h: 2, rotation: 0, color: '#34445f' },
 ]
 
-const createDefaultRooms = (): OfficeRoom[] => [
-  { id: 'reception', label: 'Recepción', x: 5, y: 11, w: 28, h: 27, color: '#3e74a8' },
-  { id: 'director', label: 'Despacho privado', x: 67, y: 11, w: 28, h: 27, color: '#8057a6' },
-  { id: 'operations', label: 'Sala de operaciones', x: 35, y: 40, w: 31, h: 28, color: '#1e8c82' },
-  { id: 'meeting', label: 'Sala de reuniones', x: 5, y: 45, w: 28, h: 28, color: '#ba7540' },
-  { id: 'lounge', label: 'Zona de descanso', x: 67, y: 43, w: 28, h: 28, color: '#5271b2' },
-  { id: 'administration', label: 'Administración', x: 5, y: 77, w: 28, h: 13, color: '#416d68' },
-]
+const defaultConfig = (): OfficeConfig => ({ player: { col: 7, row: 9 }, workers: defaultWorkers(), furniture: defaultFurniture(), roomCols: DEFAULT_COLS, roomRows: DEFAULT_ROWS, floorStyle: 'blue', wallStyle: 'brick', ambientSound: false })
 
-const createDefaultConfig = (): OfficeConfig => ({
-  player: { x: 49, y: 82 },
-  workers: createDefaultWorkers(),
-  furniture: createDefaultFurniture(),
-  rooms: createDefaultRooms(),
-  theme: { floor: '#101b2c', wall: '#1e3048', accent: '#72e1bb' },
-  ambientSound: false,
+const toCell = (value: unknown, max: number, percent = false) => {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return 1
+  return clamp(Math.round(percent || number > max ? (number / 100) * (max - 1) : number), 0, max - 1)
+}
+
+const migrateWorker = (raw: Partial<Worker> & { x?: number; y?: number }, fallback: Worker): Worker => ({
+  ...fallback, ...raw,
+  cell: raw.cell ? { col: toCell(raw.cell.col, MAX_COLS), row: toCell(raw.cell.row, MAX_ROWS) } : { col: toCell(raw.x, MAX_COLS, true), row: toCell(raw.y, MAX_ROWS, true) },
 })
 
-const cloneConfig = (config: OfficeConfig): OfficeConfig => JSON.parse(JSON.stringify(config)) as OfficeConfig
+const migrateFurniture = (raw: Partial<Furniture> & { x?: number; y?: number }, fallback: Furniture): Furniture => ({
+  ...fallback, ...raw,
+  cell: raw.cell ? { col: toCell(raw.cell.col, MAX_COLS), row: toCell(raw.cell.row, MAX_ROWS) } : { col: toCell(raw.x, MAX_COLS, true), row: toCell(raw.y, MAX_ROWS, true) },
+  w: raw.cell ? clamp(Number(raw.w) || fallback.w, 1, 6) : clamp(Math.round((Number(raw.w) || 10) / 100 * DEFAULT_COLS), 1, 6),
+  h: raw.cell ? clamp(Number(raw.h) || fallback.h, 1, 4) : clamp(Math.round((Number(raw.h) || 5) / 100 * DEFAULT_ROWS), 1, 4),
+})
 
-const readOfficeConfig = (): OfficeConfig => {
-  const fallback = createDefaultConfig()
+const readConfig = (): OfficeConfig => {
+  const fallback = defaultConfig()
   try {
     const raw = window.localStorage.getItem(OFFICE_STORAGE_KEY)
     if (!raw) return fallback
-    const saved = JSON.parse(raw) as Partial<OfficeConfig>
-    return {
-      ...fallback,
-      ...saved,
-      player: { ...fallback.player, ...(saved.player ?? {}) },
-      theme: { ...fallback.theme, ...(saved.theme ?? {}) },
-      workers: Array.isArray(saved.workers) && saved.workers.length > 0 ? saved.workers as OfficeWorker[] : fallback.workers,
-      furniture: Array.isArray(saved.furniture) ? saved.furniture as OfficeFurniture[] : fallback.furniture,
-      rooms: Array.isArray(saved.rooms) && saved.rooms.length > 0 ? saved.rooms as OfficeRoom[] : fallback.rooms,
+    const saved = JSON.parse(raw) as Partial<OfficeConfig> & { workers?: Array<Partial<Worker> & { x?: number; y?: number }>; furniture?: Array<Partial<Furniture> & { x?: number; y?: number }> }
+    const oldWorkers = Array.isArray(saved.workers) ? saved.workers : []
+    const oldFurniture = Array.isArray(saved.furniture) ? saved.furniture : []
+    const workers = fallback.workers.map((worker) => { const found = oldWorkers.find((item) => item.id === worker.id); return found ? migrateWorker(found, worker) : worker })
+    const furniture = fallback.furniture.map((item) => { const found = oldFurniture.find((candidate) => candidate.id === item.id); return found ? migrateFurniture(found, item) : item })
+    const extraWorkers = oldWorkers.filter((item) => !fallback.workers.some((worker) => worker.id === item.id)).map((item, index) => migrateWorker(item, { ...fallback.workers[index % fallback.workers.length], id: item.id ?? id('worker'), name: item.name ?? `Trabajador ${index + 11}` }))
+    const extraFurniture = oldFurniture.filter((item) => !fallback.furniture.some((furnitureItem) => furnitureItem.id === item.id)).map((item) => migrateFurniture(item, { id: item.id ?? id('furniture'), kind: item.kind ?? 'desk', label: item.label ?? 'Mueble', cell: { col: 7, row: 5 }, w: 2, h: 1, rotation: 0, color: '#55708f' }))
+    return { ...fallback, ...saved, player: saved.player ? { col: toCell(saved.player.col, MAX_COLS), row: toCell(saved.player.row, MAX_ROWS) } : fallback.player, workers: [...workers, ...extraWorkers], furniture: [...furniture, ...extraFurniture], roomCols: clamp(Number(saved.roomCols) || DEFAULT_COLS, 10, MAX_COLS), roomRows: clamp(Number(saved.roomRows) || DEFAULT_ROWS, 8, MAX_ROWS) }
+  } catch { return fallback }
+}
+
+const furnitureCells = (item: Furniture) => Array.from({ length: item.w * item.h }, (_, index) => ({ col: item.cell.col + index % item.w, row: item.cell.row + Math.floor(index / item.w) }))
+const occupiedCells = (config: OfficeConfig, ignoreId?: string) => {
+  const cells = new Set<string>()
+  config.furniture.forEach((item) => { if (item.id !== ignoreId && item.kind !== 'plant') furnitureCells(item).forEach((cell) => cells.add(keyOf(cell))) })
+  config.workers.forEach((worker) => cells.add(keyOf(worker.cell)))
+  return cells
+}
+const walkable = (cell: Cell, config: OfficeConfig, allowWorkerId?: string) => {
+  if (cell.col < 0 || cell.row < 0 || cell.col >= config.roomCols || cell.row >= config.roomRows) return false
+  const blocked = occupiedCells(config)
+  if (allowWorkerId) { const worker = config.workers.find((item) => item.id === allowWorkerId); if (worker) blocked.delete(keyOf(worker.cell)) }
+  return !blocked.has(keyOf(cell))
+}
+
+const findPath = (start: Cell, goal: Cell, config: OfficeConfig, allowWorkerId?: string) => {
+  if (sameCell(start, goal)) return []
+  const directions = [{ col: 1, row: 0 }, { col: -1, row: 0 }, { col: 0, row: 1 }, { col: 0, row: -1 }, { col: 1, row: 1 }, { col: -1, row: -1 }, { col: 1, row: -1 }, { col: -1, row: 1 }]
+  const queue = [start]
+  const came = new Map<string, Cell | null>([[keyOf(start), null]])
+  while (queue.length) {
+    const current = queue.shift()!
+    for (const direction of directions) {
+      const next = { col: current.col + direction.col, row: current.row + direction.row }
+      if (came.has(keyOf(next)) || !walkable(next, config, allowWorkerId)) continue
+      if (direction.col && direction.row && (!walkable({ col: current.col + direction.col, row: current.row }, config, allowWorkerId) || !walkable({ col: current.col, row: current.row + direction.row }, config, allowWorkerId))) continue
+      came.set(keyOf(next), current)
+      if (sameCell(next, goal)) { const result = [next]; let cursor = current; while (cursor && !sameCell(cursor, start)) { result.unshift(cursor); cursor = came.get(keyOf(cursor)) ?? start } return result }
+      queue.push(next)
     }
-  } catch {
-    return fallback
   }
+  return []
 }
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-
-const distanceBetween = (a: OfficePoint, b: OfficePoint) => Math.hypot(a.x - b.x, a.y - b.y)
-
-const getWorldPoint = (event: { clientX: number; clientY: number }, world: HTMLElement): OfficePoint => {
-  const rect = world.getBoundingClientRect()
-  return {
-    x: clamp(((event.clientX - rect.left) / rect.width) * 100, WORLD_LIMITS.left, WORLD_LIMITS.right),
-    y: clamp(((event.clientY - rect.top) / rect.height) * 100, WORLD_LIMITS.top, WORLD_LIMITS.bottom),
-  }
-}
-
-const isBlocked = (point: OfficePoint, furniture: OfficeFurniture[]) => {
-  if (point.x < WORLD_LIMITS.left || point.x > WORLD_LIMITS.right || point.y < WORLD_LIMITS.top || point.y > WORLD_LIMITS.bottom) return true
-  return furniture.some((item) => {
-    if (item.kind === 'plant') return false
-    const padding = 1.4
-    return point.x > item.x - padding
-      && point.x < item.x + item.w + padding
-      && point.y > item.y - padding
-      && point.y < item.y + item.h + padding
-  })
-}
-
-const getFurnitureSymbol = (kind: FurnitureKind) => ({
-  reception: '▰',
-  desk: '▰',
-  boardroom: '◇',
-  lounge: '▬',
-  plant: '✣',
-  screen: '▣',
-  server: '▤',
-}[kind])
+const symbol = (kind: FurnitureKind) => ({ reception: '▰', desk: '▰', chair: '▣', boardroom: '◇', lounge: '▬', plant: '✣', screen: '▣', server: '▤', lamp: '✦' }[kind])
+const nearestWorker = (config: OfficeConfig, cell: Cell) => config.workers.reduce<{ worker: Worker | null; distance: number }>((best, worker) => { const nextDistance = distance(cell, worker.cell); return nextDistance < best.distance ? { worker, distance: nextDistance } : best }, { worker: null, distance: Infinity })
 
 export default function OfficeView({ onOpenJournal }: OfficeViewProps) {
-  const [config, setConfig] = useState<OfficeConfig>(() => readOfficeConfig())
-  const [isEntering, setIsEntering] = useState(true)
-  const [isEditMode, setIsEditMode] = useState(false)
+  const [config, setConfig] = useState<OfficeConfig>(() => readConfig())
+  const [playerCell, setPlayerCell] = useState< Cell>(() => readConfig().player)
+  const [path, setPath] = useState<Cell[]>([])
+  const [editing, setEditing] = useState(false)
+  const [entering, setEntering] = useState(true)
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null)
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState('Oficina lista')
-  const [target, setTarget] = useState<OfficePoint | null>(null)
-  const [isProfileOpen, setIsProfileOpen] = useState(false)
-  const [mobileControls, setMobileControls] = useState(false)
-  const worldRef = useRef<HTMLDivElement | null>(null)
-  const playerRef = useRef<OfficePoint>(config.player)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [status, setStatus] = useState('Habitación lista')
+  const [direction, setDirection] = useState<'left' | 'right'>('right')
+  const [mobile, setMobile] = useState(false)
+  const [previewCell, setPreviewCell] = useState<Cell | null>(null)
   const configRef = useRef(config)
-  const keysRef = useRef(new Set<string>())
-  const targetRef = useRef<OfficePoint | null>(null)
+  const playerRef = useRef(playerCell)
+  const pathRef = useRef(path)
+  const floorRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<DragState | null>(null)
-  const editSnapshotRef = useRef<OfficeConfig | null>(null)
-  const nearestWorker = useMemo(() => {
-    const current = config.player
-    return config.workers.reduce<{ worker: OfficeWorker | null; distance: number }>((closest, worker) => {
-      const distance = distanceBetween(current, worker)
-      return distance < closest.distance ? { worker, distance } : closest
-    }, { worker: null, distance: Number.POSITIVE_INFINITY }).worker
-  }, [config.player, config.workers])
+  const pendingWorkerRef = useRef<string | null>(null)
+  const snapshotRef = useRef<OfficeConfig | null>(null)
 
-  const nearestDistance = nearestWorker ? distanceBetween(config.player, nearestWorker) : Number.POSITIVE_INFINITY
   const selectedWorker = config.workers.find((worker) => worker.id === selectedWorkerId) ?? null
   const selectedFurniture = config.furniture.find((item) => item.id === selectedFurnitureId) ?? null
-  const selectedRoom = config.rooms.find((room) => room.id === selectedRoomId) ?? null
+  const nearest = useMemo(() => nearestWorker(config, playerCell), [config, playerCell])
+  const tiles = useMemo(() => Array.from({ length: config.roomCols * config.roomRows }, (_, index) => ({ col: index % config.roomCols, row: Math.floor(index / config.roomCols) })), [config.roomCols, config.roomRows])
+
+  useEffect(() => { configRef.current = config }, [config])
+  useEffect(() => { playerRef.current = playerCell }, [playerCell])
+  useEffect(() => { pathRef.current = path }, [path])
+  useEffect(() => { const timer = window.setTimeout(() => setEntering(false), 700); return () => window.clearTimeout(timer) }, [])
+  useEffect(() => { const resize = () => setMobile(window.matchMedia('(pointer: coarse)').matches); resize(); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize) }, [])
 
   useEffect(() => {
-    configRef.current = config
-  }, [config])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setIsEntering(false), 900)
-    return () => window.clearTimeout(timer)
-  }, [])
-
-  useEffect(() => {
-    const onResize = () => setMobileControls(window.matchMedia('(pointer: coarse)').matches)
-    onResize()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  useEffect(() => {
-    const keyMap = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'])
-    const onKeyDown = (event: KeyboardEvent) => {
+    const moves: Record<string, Cell> = { w: { col: 0, row: -1 }, arrowup: { col: 0, row: -1 }, s: { col: 0, row: 1 }, arrowdown: { col: 0, row: 1 }, a: { col: -1, row: 0 }, arrowleft: { col: -1, row: 0 }, d: { col: 1, row: 0 }, arrowright: { col: 1, row: 0 } }
+    const onKey = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase()
-      if (keyMap.has(key)) {
-        event.preventDefault()
-        keysRef.current.add(key)
-      }
-      if (key === 'e' && nearestWorker && !isEditMode) {
-        setSelectedWorkerId(nearestWorker.id)
-        setIsProfileOpen(true)
-      }
-      if (key === 'escape') setIsProfileOpen(false)
+      if (moves[key] && !editing) { event.preventDefault(); const from = pathRef.current.at(-1) ?? playerRef.current; const target = { col: from.col + moves[key].col, row: from.row + moves[key].row }; const nextPath = findPath(playerRef.current, target, configRef.current); if (nextPath.length) { pathRef.current = nextPath; setPath(nextPath); if (moves[key].col < 0) setDirection('left'); if (moves[key].col > 0) setDirection('right') } }
+      if (key === 'e' && !editing && nearest.worker && nearest.distance <= 2) { setSelectedWorkerId(nearest.worker.id); setProfileOpen(true) }
+      if (key === 'escape') setProfileOpen(false)
     }
-    const onKeyUp = (event: KeyboardEvent) => keysRef.current.delete(event.key.toLowerCase())
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-    }
-  }, [isEditMode, nearestWorker])
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
+  }, [editing, nearest])
 
   useEffect(() => {
-    let frame = 0
-    let lastTime = performance.now()
-    const step = (time: number) => {
-      const delta = Math.min(0.05, (time - lastTime) / 1000)
-      lastTime = time
-      if (!isEditMode) {
-        const keys = keysRef.current
-        let xDirection = 0
-        let yDirection = 0
-        if (keys.has('a') || keys.has('arrowleft')) xDirection -= 1
-        if (keys.has('d') || keys.has('arrowright')) xDirection += 1
-        if (keys.has('w') || keys.has('arrowup')) yDirection -= 1
-        if (keys.has('s') || keys.has('arrowdown')) yDirection += 1
+    const timer = window.setInterval(() => {
+      if (editing || !pathRef.current.length) return
+      const [next, ...remaining] = pathRef.current
+      const previous = playerRef.current
+      pathRef.current = remaining; playerRef.current = next; setPath(remaining); setPlayerCell(next)
+      if (next.col < previous.col) setDirection('left'); if (next.col > previous.col) setDirection('right')
+      const pendingId = pendingWorkerRef.current; const worker = pendingId ? configRef.current.workers.find((item) => item.id === pendingId) : null
+      if (worker && distance(next, worker.cell) <= 1) { pendingWorkerRef.current = null; setSelectedWorkerId(worker.id); setProfileOpen(true); setStatus(`${worker.name} está listo para interactuar`) }
+    }, 170)
+    return () => window.clearInterval(timer)
+  }, [editing])
 
-        const current = playerRef.current
-        let next = { ...current }
-        if (xDirection || yDirection) {
-          targetRef.current = null
-          setTarget(null)
-          const length = Math.hypot(xDirection, yDirection) || 1
-          next = {
-            x: current.x + (xDirection / length) * 25 * delta,
-            y: current.y + (yDirection / length) * 25 * delta,
-          }
-        } else if (targetRef.current) {
-          const distance = distanceBetween(current, targetRef.current)
-          if (distance < 0.8) {
-            targetRef.current = null
-            setTarget(null)
-          } else {
-            next = {
-              x: current.x + ((targetRef.current.x - current.x) / distance) * 24 * delta,
-              y: current.y + ((targetRef.current.y - current.y) / distance) * 24 * delta,
-            }
-          }
-        }
+  const saveConfig = (next: OfficeConfig, message: string) => { setConfig(next); configRef.current = next; window.localStorage.setItem(OFFICE_STORAGE_KEY, JSON.stringify(next)); setStatus(message) }
+  const setPathSafe = (next: Cell[]) => { pathRef.current = next; setPath(next) }
+  const moveTo = (cell: Cell, workerId?: string) => { if (editing) return; if (!walkable(cell, configRef.current)) { setStatus('Esa baldosa está ocupada'); return }; const next = findPath(playerRef.current, cell, configRef.current, workerId); if (!next.length) { setStatus('No hay camino libre hasta ahí'); return }; pendingWorkerRef.current = workerId ?? null; setPathSafe(next); setStatus(workerId ? 'Caminando hacia el trabajador' : 'Caminando por la habitación') }
+  const startEditing = () => { snapshotRef.current = JSON.parse(JSON.stringify(config)) as OfficeConfig; setEditing(true); setProfileOpen(false); setStatus('Editor de habitación activo') }
+  const cancelEditing = () => { if (snapshotRef.current) { setConfig(snapshotRef.current); configRef.current = snapshotRef.current; setPlayerCell(snapshotRef.current.player); playerRef.current = snapshotRef.current.player }; snapshotRef.current = null; setEditing(false); setPreviewCell(null); setStatus('Cambios cancelados') }
+  const saveEditing = () => { saveConfig({ ...config, player: playerRef.current }, 'Cambios guardados'); snapshotRef.current = null; setEditing(false); setPreviewCell(null) }
+  const updateWorker = (workerId: string, patch: Partial<Worker>) => setConfig((previous) => ({ ...previous, workers: previous.workers.map((worker) => worker.id === workerId ? { ...worker, ...patch } : worker) }))
+  const updateFurniture = (furnitureId: string, patch: Partial<Furniture>) => setConfig((previous) => ({ ...previous, furniture: previous.furniture.map((item) => item.id === furnitureId ? { ...item, ...patch } : item) }))
 
-        const furniture = configRef.current.furniture
-        const xCandidate = { x: next.x, y: current.y }
-        const yCandidate = { x: current.x, y: next.y }
-        const resolved = {
-          x: !isBlocked(xCandidate, furniture) ? xCandidate.x : current.x,
-          y: !isBlocked(yCandidate, furniture) ? yCandidate.y : current.y,
-        }
-        if (resolved.x !== current.x || resolved.y !== current.y) {
-          playerRef.current = resolved
-          setConfig((previous) => ({ ...previous, player: resolved }))
-        }
-      }
-      frame = window.requestAnimationFrame(step)
-    }
-    frame = window.requestAnimationFrame(step)
-    return () => window.cancelAnimationFrame(frame)
-  }, [isEditMode])
+  const addWorker = () => { const index = config.workers.length + 1; const worker: Worker = { id: id('worker'), name: `Trabajador ${String(index).padStart(2, '0')}`, description: 'Nuevo NPC pendiente de personalizar.', cell: { col: 7, row: 5 }, skin: SKINS[index % SKINS.length], hair: HAIR[index % HAIR.length], outfit: OUTFITS[index % OUTFITS.length], accent: '#72e1bb', accessory: 'none', activity: 'idle' }; setConfig((previous) => ({ ...previous, workers: [...previous.workers, worker] })); setSelectedWorkerId(worker.id); setStatus('Trabajador añadido') }
+  const removeWorker = () => { if (!selectedWorker || config.workers.length <= 1) return; setConfig((previous) => ({ ...previous, workers: previous.workers.filter((worker) => worker.id !== selectedWorker.id) })); setSelectedWorkerId(null); setStatus('Trabajador eliminado') }
+  const addFurniture = (kind: FurnitureKind) => { const labels: Record<FurnitureKind, string> = { reception: 'Recepción', desk: 'Escritorio', chair: 'Silla', boardroom: 'Mesa de reuniones', lounge: 'Sofá', plant: 'Planta', screen: 'Pantalla', server: 'Servidor', lamp: 'Lámpara' }; const item: Furniture = { id: id('furniture'), kind, label: labels[kind], cell: { col: 7, row: 5 }, w: kind === 'boardroom' ? 3 : kind === 'plant' || kind === 'chair' || kind === 'lamp' ? 1 : 2, h: 1, rotation: 0, color: kind === 'plant' ? '#3fc27f' : '#55708f' }; setConfig((previous) => ({ ...previous, furniture: [...previous.furniture, item] })); setSelectedFurnitureId(item.id); setStatus(`${labels[kind]} añadido`) }
+  const removeFurniture = () => { if (!selectedFurniture) return; setConfig((previous) => ({ ...previous, furniture: previous.furniture.filter((item) => item.id !== selectedFurniture.id) })); setSelectedFurnitureId(null); setStatus('Mueble retirado') }
 
-  const persistConfig = (nextConfig: OfficeConfig, message = 'Oficina guardada') => {
-    setConfig(nextConfig)
-    configRef.current = nextConfig
-    playerRef.current = nextConfig.player
-    window.localStorage.setItem(OFFICE_STORAGE_KEY, JSON.stringify(nextConfig))
-    setStatusMessage(message)
-  }
+  const cellFromPointer = (event: { clientX: number; clientY: number }) => { const rect = floorRef.current!.getBoundingClientRect(); const x = ((event.clientX - rect.left) / rect.width) * 100; const y = ((event.clientY - rect.top) / rect.height) * 100; const diff = (x - 50) / TILE_X; const sum = (y - TILE_TOP) / TILE_Y; return { col: clamp(Math.round((sum + diff) / 2), 0, MAX_COLS - 1), row: clamp(Math.round((sum - diff) / 2), 0, MAX_ROWS - 1) } }
+  const beginDrag = (type: DragState['type'], itemId: string, event: ReactPointerEvent<HTMLElement>) => { if (!editing || !floorRef.current) return; event.stopPropagation(); const cell = cellFromPointer(event); const item = type === 'worker' ? config.workers.find((worker) => worker.id === itemId) : config.furniture.find((furniture) => furniture.id === itemId); if (!item) return; setSelectedWorkerId(type === 'worker' ? itemId : null); setSelectedFurnitureId(type === 'furniture' ? itemId : null); dragRef.current = { type, id: itemId, offsetCol: item.cell.col - cell.col, offsetRow: item.cell.row - cell.row }; event.currentTarget.setPointerCapture?.(event.pointerId) }
+  const dragMove = (event: ReactPointerEvent<HTMLDivElement>) => { const drag = dragRef.current; if (!drag || !floorRef.current) return; const point = cellFromPointer(event); setPreviewCell(point); const cell = { col: clamp(point.col + drag.offsetCol, 0, config.roomCols - 1), row: clamp(point.row + drag.offsetRow, 0, config.roomRows - 1) }; if (drag.type === 'worker') updateWorker(drag.id, { cell }); else updateFurniture(drag.id, { cell }) }
+  const dragEnd = () => { dragRef.current = null; setPreviewCell(null) }
+  const tileClick = (cell: Cell) => { if (editing) { setStatus(`Baldosa ${cell.col + 1}:${cell.row + 1}`); return }; moveTo(cell); setProfileOpen(false) }
+  const workerClick = (worker: Worker, event: ReactMouseEvent) => { event.stopPropagation(); setSelectedWorkerId(worker.id); if (editing) return; if (distance(playerRef.current, worker.cell) <= 2) { setProfileOpen(true); setStatus(`${worker.name} está listo`) } else { const destination = [{ col: worker.cell.col - 1, row: worker.cell.row }, { col: worker.cell.col + 1, row: worker.cell.row }, { col: worker.cell.col, row: worker.cell.row - 1 }, { col: worker.cell.col, row: worker.cell.row + 1 }].find((cell) => walkable(cell, config, worker.id)); if (destination) moveTo(destination, worker.id); else setStatus('No hay una baldosa libre junto a este trabajador') } }
+  const openJournal = () => { window.localStorage.setItem(OFFICE_STORAGE_KEY, JSON.stringify({ ...configRef.current, player: playerRef.current })); onOpenJournal() }
+  const toggleAmbient = () => { const next = { ...config, ambientSound: !config.ambientSound }; if (editing) setConfig(next); else saveConfig(next, next.ambientSound ? 'Ambiente activado' : 'Ambiente apagado') }
+  const positionStyle = (cell: Cell): CSSProperties => ({ left: `${50 + (cell.col - cell.row) * TILE_X}%`, top: `${TILE_TOP + (cell.col + cell.row) * TILE_Y}%`, zIndex: 20 + cell.col + cell.row })
+  const workerStyle = (worker: Worker): CSSProperties => ({ ...positionStyle(worker.cell), '--worker-skin': worker.skin, '--worker-hair': worker.hair, '--worker-outfit': worker.outfit, '--worker-accent': worker.accent } as CSSProperties)
+  const furnitureStyle = (item: Furniture): CSSProperties => ({ ...positionStyle(item.cell), width: `${Math.max(4.5, item.w * 3.15)}%`, height: `${Math.max(4, item.h * 3)}%`, backgroundColor: item.color, transform: `translate(-50%, -50%) rotate(${item.rotation}deg)` })
 
-  const startEditing = () => {
-    editSnapshotRef.current = cloneConfig(config)
-    setIsEditMode(true)
-    setStatusMessage('Modo de edición activo')
-  }
-
-  const saveEditing = () => {
-    persistConfig(config, 'Cambios de oficina guardados')
-    editSnapshotRef.current = null
-    setIsEditMode(false)
-  }
-
-  const cancelEditing = () => {
-    const snapshot = editSnapshotRef.current
-    if (snapshot) {
-      setConfig(snapshot)
-      configRef.current = snapshot
-      playerRef.current = snapshot.player
-    }
-    editSnapshotRef.current = null
-    setIsEditMode(false)
-    setStatusMessage('Cambios descartados')
-  }
-
-  const updateWorker = (id: string, patch: Partial<OfficeWorker>) => {
-    setConfig((previous) => ({ ...previous, workers: previous.workers.map((worker) => worker.id === id ? { ...worker, ...patch } : worker) }))
-  }
-
-  const updateFurniture = (id: string, patch: Partial<OfficeFurniture>) => {
-    setConfig((previous) => ({ ...previous, furniture: previous.furniture.map((item) => item.id === id ? { ...item, ...patch } : item) }))
-  }
-
-  const updateRoom = (id: string, patch: Partial<OfficeRoom>) => {
-    setConfig((previous) => ({ ...previous, rooms: previous.rooms.map((room) => room.id === id ? { ...room, ...patch } : room) }))
-  }
-
-  const addWorker = () => {
-    const index = config.workers.length + 1
-    const worker: OfficeWorker = {
-      id: createId('worker'),
-      name: `Trabajador ${String(index).padStart(2, '0')}`,
-      description: 'Nuevo personaje pendiente de personalizar.',
-      x: 50,
-      y: 84,
-      skin: SKIN_OPTIONS[index % SKIN_OPTIONS.length],
-      hair: HAIR_OPTIONS[index % HAIR_OPTIONS.length],
-      outfit: OUTFIT_OPTIONS[index % OUTFIT_OPTIONS.length],
-      accent: '#72e1bb',
-      accessory: 'none',
-      activity: 'idle',
-    }
-    setConfig((previous) => ({ ...previous, workers: [...previous.workers, worker] }))
-    setSelectedWorkerId(worker.id)
-    setStatusMessage('Trabajador añadido')
-  }
-
-  const removeSelectedWorker = () => {
-    if (!selectedWorker || config.workers.length <= 1) return
-    setConfig((previous) => ({ ...previous, workers: previous.workers.filter((worker) => worker.id !== selectedWorker.id) }))
-    setSelectedWorkerId(null)
-    setIsProfileOpen(false)
-    setStatusMessage('Trabajador eliminado')
-  }
-
-  const moveWorkerOrder = (direction: -1 | 1) => {
-    if (!selectedWorker) return
-    const index = config.workers.findIndex((worker) => worker.id === selectedWorker.id)
-    const nextIndex = index + direction
-    if (index < 0 || nextIndex < 0 || nextIndex >= config.workers.length) return
-    const workers = [...config.workers]
-    const [moved] = workers.splice(index, 1)
-    workers.splice(nextIndex, 0, moved)
-    setConfig((previous) => ({ ...previous, workers }))
-  }
-
-  const addFurniture = () => {
-    const item: OfficeFurniture = {
-      id: createId('furniture'),
-      kind: 'desk',
-      label: 'Nuevo escritorio',
-      x: 45,
-      y: 76,
-      w: 10,
-      h: 5,
-      rotation: 0,
-      color: '#55708f',
-    }
-    setConfig((previous) => ({ ...previous, furniture: [...previous.furniture, item] }))
-    setSelectedFurnitureId(item.id)
-    setStatusMessage('Mobiliario añadido')
-  }
-
-  const removeFurniture = () => {
-    if (!selectedFurniture) return
-    setConfig((previous) => ({ ...previous, furniture: previous.furniture.filter((item) => item.id !== selectedFurniture.id) }))
-    setSelectedFurnitureId(null)
-    setStatusMessage('Mobiliario eliminado')
-  }
-
-  const beginDrag = (type: DragState['type'], id: string, event: ReactPointerEvent<HTMLElement>) => {
-    if (!isEditMode || !worldRef.current) return
-    event.stopPropagation()
-    const point = getWorldPoint(event, worldRef.current)
-    const item = type === 'worker'
-      ? config.workers.find((worker) => worker.id === id)
-      : type === 'furniture'
-        ? config.furniture.find((furniture) => furniture.id === id)
-        : config.rooms.find((room) => room.id === id)
-    if (!item) return
-    setSelectedWorkerId(type === 'worker' ? id : null)
-    setSelectedFurnitureId(type === 'furniture' ? id : null)
-    setSelectedRoomId(type === 'room' ? id : null)
-    dragRef.current = { type, id, offsetX: item.x - point.x, offsetY: item.y - point.y }
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-  }
-
-  const handleWorldPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current
-    if (!drag || !worldRef.current) return
-    const point = getWorldPoint(event, worldRef.current)
-    const x = clamp(point.x + drag.offsetX, WORLD_LIMITS.left, WORLD_LIMITS.right)
-    const y = clamp(point.y + drag.offsetY, WORLD_LIMITS.top, WORLD_LIMITS.bottom)
-    if (drag.type === 'worker') updateWorker(drag.id, { x, y })
-    if (drag.type === 'furniture') updateFurniture(drag.id, { x, y })
-    if (drag.type === 'room') updateRoom(drag.id, { x, y })
-  }
-
-  const handleWorldPointerUp = () => {
-    dragRef.current = null
-  }
-
-  const handleWorldPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (isEditMode || !worldRef.current) return
-    const targetElement = event.target as HTMLElement
-    if (targetElement.closest('.office-npc, .office-furniture, .office-profile-card, .office-interaction-prompt')) return
-    const point = getWorldPoint(event, worldRef.current)
-    targetRef.current = point
-    setTarget(point)
-    setIsProfileOpen(false)
-  }
-
-  const handleWorkerClick = (worker: OfficeWorker, event: ReactMouseEvent) => {
-    event.stopPropagation()
-    setSelectedWorkerId(worker.id)
-    if (isEditMode) return
-    const distance = distanceBetween(playerRef.current, worker)
-    if (distance <= 12) {
-      setIsProfileOpen(true)
-      setStatusMessage(`${worker.name} listo para interactuar`)
-    } else {
-      const nextTarget = { x: worker.x, y: worker.y + 5 }
-      targetRef.current = nextTarget
-      setTarget(nextTarget)
-      setStatusMessage(`Acercándote a ${worker.name}`)
-    }
-  }
-
-  const setDirection = (direction: string, active: boolean) => {
-    if (active) keysRef.current.add(direction)
-    else keysRef.current.delete(direction)
-  }
-
-  const handleOpenProfile = () => {
-    if (!nearestWorker) return
-    setSelectedWorkerId(nearestWorker.id)
-    setIsProfileOpen(true)
-  }
-
-  const handleOpenJournal = () => {
-    window.localStorage.setItem(OFFICE_STORAGE_KEY, JSON.stringify(configRef.current))
-    onOpenJournal()
-  }
-
-  const toggleAmbientSound = () => {
-    const nextConfig = { ...config, ambientSound: !config.ambientSound }
-    if (isEditMode) {
-      setConfig(nextConfig)
-      setStatusMessage(nextConfig.ambientSound ? 'Ambiente activado en el borrador' : 'Ambiente apagado en el borrador')
-    } else {
-      persistConfig(nextConfig, nextConfig.ambientSound ? 'Ambiente activado' : 'Ambiente apagado')
-    }
-  }
-
-  const workerStyle = (worker: OfficeWorker): CSSProperties => ({
-    left: `${worker.x}%`,
-    top: `${worker.y}%`,
-    '--worker-skin': worker.skin,
-    '--worker-hair': worker.hair,
-    '--worker-outfit': worker.outfit,
-    '--worker-accent': worker.accent,
-  } as CSSProperties)
-
-  const roomStyle = (room: OfficeRoom): CSSProperties => ({
-    left: `${room.x}%`,
-    top: `${room.y}%`,
-    width: `${room.w}%`,
-    height: `${room.h}%`,
-    '--room-color': room.color,
-  } as CSSProperties)
-
-  const furnitureStyle = (item: OfficeFurniture): CSSProperties => ({
-    left: `${item.x}%`,
-    top: `${item.y}%`,
-    width: `${item.w}%`,
-    height: `${item.h}%`,
-    backgroundColor: item.color,
-    transform: `rotate(${item.rotation}deg)`,
-  })
-
-  return (
-    <div className={`office-shell ${isEntering ? 'is-entering' : ''}`}>
-      <header className="office-header">
-        <div className="office-brand">
-          <div className="office-brand-mark" aria-hidden="true"><span>J</span><i /></div>
-          <div>
-            <p className="office-eyebrow">PRIVATE CAPITAL · HEADQUARTERS</p>
-            <h1>JESÚS ANGUITA <strong>CAPITAL</strong></h1>
-          </div>
+  return <div className={`habbo-shell ${entering ? 'is-entering' : ''}`}>
+    <header className="habbo-topbar"><div className="habbo-brand"><div className="habbo-brand-icon">J</div><div><span>PRIVATE ROOM · 01</span><h1>JESÚS ANGUITA <b>CAPITAL</b></h1></div></div><div className="habbo-top-actions"><span className="habbo-online"><i /> ONLINE</span><button type="button" className="habbo-journal-button" onClick={openJournal}>Abrir La Biblia <b>↗</b></button></div></header>
+    <main className="habbo-main">
+      <section className="habbo-room-panel"><div className="habbo-room-toolbar"><div><span className="habbo-overline">JAC / TRADING HEADQUARTERS</span><h2>Oficina financiera isométrica</h2></div><div className="habbo-room-stats"><span><b>{config.workers.length}</b> NPC</span><span><b>{config.furniture.length}</b> muebles</span><span className="habbo-room-status"><i /> ROOM OPEN</span></div></div>
+        <div className={`habbo-room-view ${editing ? 'is-editing' : ''}`} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}><div className={`habbo-room-wall wall-${config.wallStyle}`}><div className="habbo-wall-sign"><small>EST. 2026 · PRIVATE CAPITAL</small><strong>JESÚS ANGUITA<br /><b>CAPITAL</b></strong></div><div className="habbo-wall-frame frame-left">CHARTS</div><div className="habbo-wall-frame frame-right">JAC</div></div><div className="habbo-wall-side side-left" /><div className="habbo-wall-side side-right" />
+          <div ref={floorRef} className={`habbo-floor floor-${config.floorStyle}`}>
+            {tiles.map((cell) => <button type="button" key={keyOf(cell)} className={`habbo-tile ${!walkable(cell, config) ? 'is-occupied' : ''} ${previewCell && sameCell(previewCell, cell) ? 'is-preview' : ''}`} style={{ left: `${50 + (cell.col - cell.row) * TILE_X}%`, top: `${TILE_TOP + (cell.col + cell.row) * TILE_Y}%`, zIndex: 3 + cell.col + cell.row }} onClick={() => tileClick(cell)} aria-label={`Baldosa ${cell.col + 1}, ${cell.row + 1}`} />)}
+            {config.furniture.map((item) => <div key={item.id} className={`habbo-furniture furniture-${item.kind} ${selectedFurnitureId === item.id ? 'is-selected' : ''}`} style={furnitureStyle(item)} role="button" tabIndex={editing ? 0 : -1} onPointerDown={(event) => beginDrag('furniture', item.id, event)} onClick={(event) => { event.stopPropagation(); if (editing) setSelectedFurnitureId(item.id) }} aria-label={item.label}><span>{symbol(item.kind)}</span>{item.kind !== 'plant' ? <small>{item.label}</small> : null}</div>)}
+            {config.workers.map((worker) => <button type="button" key={worker.id} className={`habbo-worker activity-${worker.activity} ${selectedWorkerId === worker.id ? 'is-selected' : ''} ${nearest.worker?.id === worker.id && nearest.distance <= 2 ? 'is-near' : ''}`} style={workerStyle(worker)} onPointerDown={(event) => beginDrag('worker', worker.id, event)} onClick={(event) => workerClick(worker, event)} aria-label={worker.name}><span className="pixel-shadow" /><span className="pixel-person"><i className={`pixel-accessory accessory-${worker.accessory}`} /><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span><span className="habbo-name-tag"><b>{worker.name}</b><small>{ACTIVITY_ICONS[worker.activity]} {ACTIVITY_LABELS[worker.activity]}</small></span></button>)}
+            <div className={`habbo-player direction-${direction}`} style={positionStyle(playerCell)}><span className="pixel-shadow" /><span className="pixel-person"><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span><span className="habbo-player-tag">JESÚS <small>DIRECTOR</small></span></div>
+            {nearest.worker && nearest.distance <= 2 && !editing ? <button type="button" className="habbo-interaction-prompt" onClick={() => { setSelectedWorkerId(nearest.worker!.id); setProfileOpen(true) }}><b>E</b> Interactuar con <strong>{nearest.worker.name}</strong></button> : null}
+            {profileOpen && selectedWorker && !editing ? <div className="habbo-profile-window" onPointerDown={(event) => event.stopPropagation()}><div className="pixel-window-bar"><span>FICHA DEL PERSONAJE</span><button type="button" onClick={() => setProfileOpen(false)}>×</button></div><div className="habbo-profile-content"><div className="habbo-profile-avatar" style={workerStyle(selectedWorker)}><span className="pixel-person"><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span></div><div><h3>{selectedWorker.name}</h3><span>{ACTIVITY_LABELS[selectedWorker.activity]}</span></div><p>{selectedWorker.description}</p><button type="button" onClick={startEditing}>Editar personaje →</button></div></div> : null}
+            {mobile && !editing ? <div className="habbo-dpad"><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col, row: playerRef.current.row - 1 })}>↑</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col - 1, row: playerRef.current.row })}>←</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col, row: playerRef.current.row + 1 })}>↓</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col + 1, row: playerRef.current.row })}>→</button></div> : null}
+            <div className="habbo-room-help"><span>CLICK</span> caminar · <span>WASD</span> mover · <span>E</span> ficha</div>
+          </div><div className="habbo-room-caption"><i /> navegación por baldosas isométricas</div>
         </div>
-        <div className="office-header-actions">
-          <div className="office-live-status"><span /> Sistema operativo</div>
-          <button type="button" className="office-header-button" onClick={handleOpenJournal}>Abrir La Biblia <span>↗</span></button>
-        </div>
-      </header>
-
-      <main className="office-main">
-        <section className="office-stage-card" aria-label="Oficina virtual">
-          <div className="office-stage-toolbar">
-            <div>
-              <span className="office-kicker">JAC / CAMPUS 01</span>
-              <h2>Centro de operaciones</h2>
-            </div>
-            <div className="office-stage-meta">
-              <span><b>{config.workers.length}</b> personajes</span>
-              <span><b>06</b> estancias</span>
-              <span className="office-status-dot"><i /> En directo</span>
-            </div>
-          </div>
-
-          <div className="office-viewport">
-            <div
-              ref={worldRef}
-              className={`office-world ${isEditMode ? 'is-editing' : ''}`}
-              style={{ '--office-floor': config.theme.floor, '--office-wall': config.theme.wall, '--office-accent': config.theme.accent } as CSSProperties}
-              onPointerDown={handleWorldPointerDown}
-              onPointerMove={handleWorldPointerMove}
-              onPointerUp={handleWorldPointerUp}
-              onPointerCancel={handleWorldPointerUp}
-            >
-              <div className="office-world-brand">JESÚS ANGUITA <b>CAPITAL</b></div>
-              <div className="office-floor-lane lane-one" />
-              <div className="office-floor-lane lane-two" />
-              {config.rooms.map((room) => (
-                <div
-                  className={`office-room ${selectedRoomId === room.id ? 'is-selected' : ''}`}
-                  key={room.id}
-                  style={roomStyle(room)}
-                  onPointerDown={(event) => beginDrag('room', room.id, event)}
-                  onClick={() => isEditMode && setSelectedRoomId(room.id)}
-                >
-                  <span>{room.label}</span>
-                  <small>{room.id === 'operations' ? 'MARKET FLOOR' : 'JAC / SPACE'}</small>
-                </div>
-              ))}
-
-              {config.furniture.map((item) => (
-                <div
-                  className={`office-furniture kind-${item.kind} ${selectedFurnitureId === item.id ? 'is-selected' : ''}`}
-                  key={item.id}
-                  style={furnitureStyle(item)}
-                  role="button"
-                  tabIndex={isEditMode ? 0 : -1}
-                  aria-label={item.label}
-                  onPointerDown={(event) => beginDrag('furniture', item.id, event)}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    if (isEditMode) setSelectedFurnitureId(item.id)
-                  }}
-                >
-                  <span>{getFurnitureSymbol(item.kind)}</span>
-                  {item.kind !== 'plant' ? <small>{item.label}</small> : null}
-                </div>
-              ))}
-
-              {config.workers.map((worker) => (
-                <button
-                  type="button"
-                  key={worker.id}
-                  className={`office-npc activity-${worker.activity} ${selectedWorkerId === worker.id ? 'is-selected' : ''} ${nearestWorker?.id === worker.id && nearestDistance <= 12 ? 'is-near' : ''}`}
-                  style={workerStyle(worker)}
-                  onPointerDown={(event) => beginDrag('worker', worker.id, event)}
-                  onClick={(event) => handleWorkerClick(worker, event)}
-                  aria-label={`${worker.name}. ${ACTIVITY_LABELS[worker.activity]}`}
-                >
-                  <span className="office-person-shadow" />
-                  <span className="office-person">
-                    <span className="office-person-head"><i className={`office-accessory accessory-${worker.accessory}`} /></span>
-                    <span className="office-person-hair" />
-                    <span className="office-person-body"><i /></span>
-                    <span className="office-person-legs" />
-                  </span>
-                  <span className="office-npc-name"><b>{worker.name}</b><small>{ACTIVITY_ICONS[worker.activity]} {ACTIVITY_LABELS[worker.activity]}</small></span>
-                  {nearestWorker?.id === worker.id && nearestDistance <= 12 ? <span className="office-near-ring" /> : null}
-                </button>
-              ))}
-
-              <div className="office-player" style={{ left: `${playerRef.current.x}%`, top: `${playerRef.current.y}%` }} aria-label="Jesús, personaje principal">
-                <span className="office-player-aura" />
-                <span className="office-person office-player-person">
-                  <span className="office-person-head"><i className="office-player-glasses" /></span>
-                  <span className="office-person-hair" />
-                  <span className="office-person-body"><i /></span>
-                  <span className="office-person-legs" />
-                </span>
-                <span className="office-player-name">JESÚS <small>DIRECTOR</small></span>
-              </div>
-
-              {target && !isEditMode ? <span className="office-move-target" style={{ left: `${target.x}%`, top: `${target.y}%` }} /> : null}
-
-              {nearestWorker && nearestDistance <= 12 && !isEditMode ? (
-                <button type="button" className="office-interaction-prompt" onClick={handleOpenProfile}>
-                  <b> E </b> Interactuar con <strong>{nearestWorker.name}</strong>
-                </button>
-              ) : null}
-
-              {isProfileOpen && selectedWorker && !isEditMode ? (
-                <div className="office-profile-card" onPointerDown={(event) => event.stopPropagation()}>
-                  <div className="office-profile-topline"><span>PERSONAJE NPC</span><button type="button" onClick={() => setIsProfileOpen(false)} aria-label="Cerrar ficha">×</button></div>
-                  <div className="office-profile-title"><span className="office-mini-avatar" style={workerStyle(selectedWorker)}><i /></span><div><h3>{selectedWorker.name}</h3><p>{ACTIVITY_LABELS[selectedWorker.activity]}</p></div></div>
-                  <p>{selectedWorker.description}</p>
-                  <button type="button" className="office-profile-edit" onClick={startEditing}>Editar personaje <span>→</span></button>
-                </div>
-              ) : null}
-
-              {mobileControls && !isEditMode ? (
-                <div className="office-mobile-pad" aria-label="Controles táctiles">
-                  <button type="button" onPointerDown={() => setDirection('arrowup', true)} onPointerUp={() => setDirection('arrowup', false)} onPointerLeave={() => setDirection('arrowup', false)}>↑</button>
-                  <button type="button" onPointerDown={() => setDirection('arrowleft', true)} onPointerUp={() => setDirection('arrowleft', false)} onPointerLeave={() => setDirection('arrowleft', false)}>←</button>
-                  <button type="button" onPointerDown={() => setDirection('arrowdown', true)} onPointerUp={() => setDirection('arrowdown', false)} onPointerLeave={() => setDirection('arrowdown', false)}>↓</button>
-                  <button type="button" onPointerDown={() => setDirection('arrowright', true)} onPointerUp={() => setDirection('arrowright', false)} onPointerLeave={() => setDirection('arrowright', false)}>→</button>
-                </div>
-              ) : null}
-
-              <div className="office-controls-hint"><span>WASD</span> mover · <span>clic</span> caminar · <span>E</span> interactuar</div>
-              <div className="office-camera-label"><i /> Cámara acompañando a JESÚS</div>
-            </div>
-          </div>
-        </section>
-
-        <aside className={`office-inspector ${isEditMode ? 'is-editing' : ''}`}>
-          <div className="office-inspector-head">
-            <div><span className="office-kicker">CONTROL DEL DIRECTOR</span><h2>{isEditMode ? 'Editar oficina' : 'Oficina virtual'}</h2></div>
-            {!isEditMode ? <button type="button" className="office-edit-button" onClick={startEditing}>✦ Editar oficina</button> : null}
-          </div>
-
-          {isEditMode ? (
-            <div className="office-save-bar"><span>Los cambios están en borrador</span><div><button type="button" className="office-cancel-button" onClick={cancelEditing}>Cancelar</button><button type="button" className="office-save-button" onClick={saveEditing}>Guardar cambios</button></div></div>
-          ) : null}
-
-          {selectedWorker ? (
-            <section className="office-inspector-section">
-              <div className="office-section-label"><span>01</span><h3>Personaje seleccionado</h3></div>
-              <div className="office-selected-person"><span className="office-large-avatar" style={workerStyle(selectedWorker)}><i /></span><div><strong>{selectedWorker.name}</strong><small>{ACTIVITY_LABELS[selectedWorker.activity]}</small></div></div>
-              {isEditMode ? (
-                <div className="office-form-grid">
-                  <label>Nombre<input value={selectedWorker.name} onChange={(event) => updateWorker(selectedWorker.id, { name: event.target.value })} /></label>
-                  <label>Actividad<select value={selectedWorker.activity} onChange={(event) => updateWorker(selectedWorker.id, { activity: event.target.value as OfficeActivity })}>{Object.entries(ACTIVITY_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-                  <label className="office-form-wide">Descripción<textarea rows={3} value={selectedWorker.description} onChange={(event) => updateWorker(selectedWorker.id, { description: event.target.value })} /></label>
-                  <label>Tono de piel<select value={selectedWorker.skin} onChange={(event) => updateWorker(selectedWorker.id, { skin: event.target.value })}>{SKIN_OPTIONS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label>
-                  <label>Cabello<select value={selectedWorker.hair} onChange={(event) => updateWorker(selectedWorker.id, { hair: event.target.value })}>{HAIR_OPTIONS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label>
-                  <label>Vestimenta<select value={selectedWorker.outfit} onChange={(event) => updateWorker(selectedWorker.id, { outfit: event.target.value })}>{OUTFIT_OPTIONS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label>
-                  <label>Accesorio<select value={selectedWorker.accessory} onChange={(event) => updateWorker(selectedWorker.id, { accessory: event.target.value as OfficeWorker['accessory'] })}><option value="none">Ninguno</option><option value="headset">Auriculares</option><option value="cap">Gorra</option><option value="glasses">Gafas</option></select></label>
-                  <label className="office-color-field">Color<input type="color" value={selectedWorker.accent} onChange={(event) => updateWorker(selectedWorker.id, { accent: event.target.value })} /></label>
-                </div>
-              ) : <p className="office-muted-copy">Acércate para interactuar. Este NPC es visual y no tiene acceso a los módulos financieros.</p>}
-              {isEditMode ? <div className="office-inline-actions"><button type="button" onClick={() => moveWorkerOrder(-1)}>↑ Orden</button><button type="button" onClick={() => moveWorkerOrder(1)}>↓ Orden</button><button type="button" className="danger" onClick={removeSelectedWorker}>Eliminar</button></div> : null}
-            </section>
-          ) : (
-            <section className="office-empty-inspector"><span>◎</span><h3>Explora tu oficina</h3><p>Acércate a un personaje para abrir su ficha o activa el modo de edición para personalizar el campus.</p></section>
-          )}
-
-          {isEditMode ? (
-            <>
-              <section className="office-inspector-section compact-section">
-                <div className="office-section-label"><span>02</span><h3>Personalización del espacio</h3></div>
-                <div className="office-form-grid office-theme-grid">
-                  <label>Suelo<input type="color" value={config.theme.floor} onChange={(event) => setConfig((previous) => ({ ...previous, theme: { ...previous.theme, floor: event.target.value } }))} /></label>
-                  <label>Paredes<input type="color" value={config.theme.wall} onChange={(event) => setConfig((previous) => ({ ...previous, theme: { ...previous.theme, wall: event.target.value } }))} /></label>
-                  <label>Marca<input type="color" value={config.theme.accent} onChange={(event) => setConfig((previous) => ({ ...previous, theme: { ...previous.theme, accent: event.target.value } }))} /></label>
-                </div>
-                <div className="office-tool-row"><button type="button" onClick={addWorker}>+ Añadir trabajador</button><button type="button" onClick={addFurniture}>+ Añadir mueble</button></div>
-              </section>
-
-              <section className="office-inspector-section compact-section">
-                <div className="office-section-label"><span>03</span><h3>Mobiliario seleccionado</h3></div>
-                {selectedFurniture ? <div className="office-form-grid"><label>Nombre<input value={selectedFurniture.label} onChange={(event) => updateFurniture(selectedFurniture.id, { label: event.target.value })} /></label><label>Tipo<select value={selectedFurniture.kind} onChange={(event) => updateFurniture(selectedFurniture.id, { kind: event.target.value as FurnitureKind })}>{(['reception', 'desk', 'boardroom', 'lounge', 'plant', 'screen', 'server'] as FurnitureKind[]).map((kind) => <option value={kind} key={kind}>{kind}</option>)}</select></label><label>Color<input type="color" value={selectedFurniture.color} onChange={(event) => updateFurniture(selectedFurniture.id, { color: event.target.value })} /></label><label>Giro<input type="number" value={selectedFurniture.rotation} onChange={(event) => updateFurniture(selectedFurniture.id, { rotation: Number(event.target.value) || 0 })} /></label><button type="button" className="office-delete-wide" onClick={removeFurniture}>Eliminar mueble</button></div> : <p className="office-muted-copy">Selecciona y arrastra una mesa, pantalla o planta dentro de la oficina.</p>}
-              </section>
-
-              <section className="office-inspector-section compact-section">
-                <div className="office-section-label"><span>04</span><h3>Habitaciones</h3></div>
-                <div className="office-room-list">{config.rooms.map((room) => <button type="button" key={room.id} className={selectedRoomId === room.id ? 'active' : ''} onClick={() => setSelectedRoomId(room.id)}><i style={{ backgroundColor: room.color }} />{room.label}<span>→</span></button>)}</div>
-                {selectedRoom ? <div className="office-form-grid office-room-form"><label>Ancho<input type="number" min="10" max="60" value={selectedRoom.w} onChange={(event) => updateRoom(selectedRoom.id, { w: clamp(Number(event.target.value) || 10, 10, 60) })} /></label><label>Alto<input type="number" min="8" max="50" value={selectedRoom.h} onChange={(event) => updateRoom(selectedRoom.id, { h: clamp(Number(event.target.value) || 8, 8, 50) })} /></label><label>Color<input type="color" value={selectedRoom.color} onChange={(event) => updateRoom(selectedRoom.id, { color: event.target.value })} /></label></div> : null}
-              </section>
-            </>
-          ) : (
-            <section className="office-inspector-section office-stats-section"><div className="office-section-label"><span>JAC</span><h3>Resumen del campus</h3></div><div className="office-stat-grid"><div><strong>{config.workers.length.toString().padStart(2, '0')}</strong><span>NPC activos</span></div><div><strong>06</strong><span>Estancias</span></div><div><strong>01</strong><span>Director</span></div></div><div className="office-feature-list"><p><i /> Oficina personalizable</p><p><i /> Datos de trading aislados</p><p><i /> Acceso de administrador único</p></div></section>
-          )}
-
-          <div className="office-inspector-footer"><span>{statusMessage}</span><button type="button" onClick={toggleAmbientSound}>{config.ambientSound ? '◉ Ambiente activo' : '○ Ambiente apagado'}</button></div>
-        </aside>
-      </main>
-
-      <footer className="office-footer"><span>JESÚS ANGUITA CAPITAL · Private trading office</span><span>Los personajes son NPC visuales y no tienen acceso a tus datos financieros.</span></footer>
-    </div>
-  )
+      </section>
+      <aside className={`habbo-sidebar ${editing ? 'is-editing' : ''}`}><div className="habbo-sidebar-header"><div><span className="habbo-overline">CONTROL DEL DIRECTOR</span><h2>{editing ? 'Editor de habitación' : 'Mi oficina'}</h2></div>{!editing ? <button type="button" className="habbo-edit-button" onClick={startEditing}>✎ Editar mi oficina</button> : null}</div>
+        {editing ? <div className="habbo-editor-save"><span>Modo edición activo</span><div><button type="button" onClick={cancelEditing}>Cancelar</button><button type="button" onClick={saveEditing}>Guardar</button></div></div> : null}
+        {selectedWorker ? <section className="habbo-sidebar-section"><div className="habbo-section-heading"><span>01</span><h3>Avatar seleccionado</h3></div><div className="habbo-selected-avatar"><span className="habbo-profile-avatar mini" style={workerStyle(selectedWorker)}><span className="pixel-person"><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span></span><div><strong>{selectedWorker.name}</strong><small>{ACTIVITY_LABELS[selectedWorker.activity]}</small></div></div>{editing ? <div className="habbo-form-grid"><label>Nombre<input value={selectedWorker.name} onChange={(event) => updateWorker(selectedWorker.id, { name: event.target.value })} /></label><label>Actividad<select value={selectedWorker.activity} onChange={(event) => updateWorker(selectedWorker.id, { activity: event.target.value as Activity })}>{ACTIVITIES.map((value) => <option value={value} key={value}>{ACTIVITY_LABELS[value]}</option>)}</select></label><label className="habbo-wide">Descripción<textarea rows={3} value={selectedWorker.description} onChange={(event) => updateWorker(selectedWorker.id, { description: event.target.value })} /></label><label>Pelo<select value={selectedWorker.hair} onChange={(event) => updateWorker(selectedWorker.id, { hair: event.target.value })}>{HAIR.map((value) => <option value={value} key={value}>{value}</option>)}</select></label><label>Cara<select value={selectedWorker.skin} onChange={(event) => updateWorker(selectedWorker.id, { skin: event.target.value })}>{SKINS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label><label>Ropa<select value={selectedWorker.outfit} onChange={(event) => updateWorker(selectedWorker.id, { outfit: event.target.value })}>{OUTFITS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label><label>Accesorio<select value={selectedWorker.accessory} onChange={(event) => updateWorker(selectedWorker.id, { accessory: event.target.value as Worker['accessory'] })}><option value="none">Ninguno</option><option value="headset">Auriculares</option><option value="cap">Gorra</option><option value="glasses">Gafas</option></select></label><label>Color<input type="color" value={selectedWorker.accent} onChange={(event) => updateWorker(selectedWorker.id, { accent: event.target.value })} /></label></div> : <p className="habbo-muted">Acércate y pulsa E para abrir la ficha. Los personajes son NPC visuales sin acceso a trading, CRM ni finanzas.</p>}{editing ? <div className="habbo-inline-actions"><button type="button" onClick={addWorker}>+ Añadir trabajador</button><button type="button" className="danger" onClick={removeWorker}>Eliminar avatar</button></div> : null}</section> : <section className="habbo-empty-card"><span>☻</span><h3>Tu habitación financiera</h3><p>Haz clic en una baldosa para caminar y acércate a cualquiera de los diez trabajadores.</p></section>}
+        {editing ? <><section className="habbo-sidebar-section"><div className="habbo-section-heading"><span>02</span><h3>Catálogo de muebles</h3></div><div className="habbo-catalog-grid">{(['desk', 'chair', 'screen', 'lounge', 'plant', 'boardroom', 'lamp', 'server'] as FurnitureKind[]).map((kind) => <button type="button" key={kind} onClick={() => addFurniture(kind)}><span>{symbol(kind)}</span><small>{kind}</small><b>+</b></button>)}</div></section><section className="habbo-sidebar-section"><div className="habbo-section-heading"><span>03</span><h3>Mueble seleccionado</h3></div>{selectedFurniture ? <div className="habbo-form-grid"><label className="habbo-wide">Nombre<input value={selectedFurniture.label} onChange={(event) => updateFurniture(selectedFurniture.id, { label: event.target.value })} /></label><label>Giro<input type="number" value={selectedFurniture.rotation} onChange={(event) => updateFurniture(selectedFurniture.id, { rotation: Number(event.target.value) || 0 })} /></label><label>Color<input type="color" value={selectedFurniture.color} onChange={(event) => updateFurniture(selectedFurniture.id, { color: event.target.value })} /></label><button type="button" className="habbo-wide danger-button" onClick={removeFurniture}>Retirar mueble</button></div> : <p className="habbo-muted">Selecciona un mueble y arrástralo sobre la cuadrícula.</p>}</section><section className="habbo-sidebar-section"><div className="habbo-section-heading"><span>04</span><h3>Suelo y paredes</h3></div><div className="habbo-form-grid"><label>Suelo<select value={config.floorStyle} onChange={(event) => setConfig((previous) => ({ ...previous, floorStyle: event.target.value as OfficeConfig['floorStyle'] }))}><option value="blue">Azul clásico</option><option value="wood">Madera oscura</option><option value="mint">Verde menta</option></select></label><label>Paredes<select value={config.wallStyle} onChange={(event) => setConfig((previous) => ({ ...previous, wallStyle: event.target.value as OfficeConfig['wallStyle'] }))}><option value="brick">Ladrillo cálido</option><option value="blue">Azul corporativo</option><option value="plum">Plum pixel</option></select></label><label>Columnas<input type="number" min="10" max="18" value={config.roomCols} onChange={(event) => setConfig((previous) => ({ ...previous, roomCols: clamp(Number(event.target.value) || 10, 10, MAX_COLS) }))} /></label><label>Filas<input type="number" min="8" max="14" value={config.roomRows} onChange={(event) => setConfig((previous) => ({ ...previous, roomRows: clamp(Number(event.target.value) || 8, 8, MAX_ROWS) }))} /></label></div><p className="habbo-muted">Los objetos se ajustan a las baldosas y las colisiones se recalculan.</p></section></> : <section className="habbo-sidebar-section"><div className="habbo-section-heading"><span>JAC</span><h3>Resumen de la sala</h3></div><div className="habbo-stats"><div><b>{String(config.workers.length).padStart(2, '0')}</b><small>NPC</small></div><div><b>{String(config.furniture.length).padStart(2, '0')}</b><small>Muebles</small></div><div><b>{config.roomCols}×{config.roomRows}</b><small>Baldosas</small></div></div><div className="habbo-check-list"><p><i /> Una sola cuenta administradora</p><p><i /> Datos financieros aislados</p><p><i /> Editor persistente</p></div></section>}
+        <div className="habbo-sidebar-footer"><span>{status}</span><button type="button" onClick={toggleAmbient}>{config.ambientSound ? '▣ Ambiente activo' : '□ Ambiente apagado'}</button></div>
+      </aside>
+    </main>
+    <footer className="habbo-footer"><span>JESÚS ANGUITA CAPITAL · habitación privada</span><span>Los trabajadores son NPC y no tienen permisos sobre La Biblia.</span></footer>
+  </div>
 }
