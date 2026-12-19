@@ -1,5 +1,5 @@
 import { clearSessionCookie, getSessionFromRequest } from './_lib/auth.js'
-import { json } from './_lib/http.js'
+import { readJsonBody, sendJson } from './_lib/http.js'
 import { loadUserAppData, loadUserRecordById, saveUserAppData } from './_lib/store.js'
 
 const isValidAppData = (value) => Boolean(
@@ -13,16 +13,17 @@ const isValidAppData = (value) => Boolean(
   && typeof value.settings === 'object',
 )
 
-const requireUser = async (request) => {
+const requireUser = async (request, response) => {
   const session = getSessionFromRequest(request)
   if (!session?.sub) {
-    return { error: json({ error: 'Tu sesion ha caducado. Vuelve a iniciar sesion.' }, 401) }
+    return { error: sendJson(response, { error: 'Tu sesion ha caducado. Vuelve a iniciar sesion.' }, 401) }
   }
 
   const userRecord = await loadUserRecordById(session.sub)
   if (!userRecord) {
     return {
-      error: json(
+      error: sendJson(
+        response,
         { error: 'La cuenta ya no esta disponible en el backend.' },
         401,
         { 'Set-Cookie': clearSessionCookie() },
@@ -33,8 +34,8 @@ const requireUser = async (request) => {
   return { userRecord }
 }
 
-export default async function handler(request) {
-  const auth = await requireUser(request)
+export default async function handler(request, response) {
+  const auth = await requireUser(request, response)
   if (auth.error) {
     return auth.error
   }
@@ -43,24 +44,24 @@ export default async function handler(request) {
 
   if (request.method === 'GET') {
     const data = await loadUserAppData(userId)
-    return json({ data })
+    return sendJson(response, { data })
   }
 
   if (request.method === 'PUT') {
     let body
     try {
-      body = await request.json()
+      body = await readJsonBody(request)
     } catch {
-      return json({ error: 'No se pudo leer la solicitud.' }, 400)
+      return sendJson(response, { error: 'No se pudo leer la solicitud.' }, 400)
     }
 
     if (!isValidAppData(body)) {
-      return json({ error: 'El formato de datos no es valido.' }, 400)
+      return sendJson(response, { error: 'El formato de datos no es valido.' }, 400)
     }
 
     await saveUserAppData(userId, body)
-    return json({ ok: true })
+    return sendJson(response, { ok: true })
   }
 
-  return json({ error: 'Metodo no permitido.' }, 405)
+  return sendJson(response, { error: 'Metodo no permitido.' }, 405)
 }

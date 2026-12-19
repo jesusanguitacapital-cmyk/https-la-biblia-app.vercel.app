@@ -1,10 +1,10 @@
 import { clearSessionCookie } from '../_lib/auth.js'
-import { json } from '../_lib/http.js'
+import { sendJson } from '../_lib/http.js'
 
-export default async function handler(request) {
+export default async function handler(request, response) {
   if (request.method !== 'POST') {
-    return json({ error: 'Metodo no permitido.' }, 405)
+    return sendJson(response, { error: 'Metodo no permitido.' }, 405)
   }
 
-  return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() })
+  return sendJson(response, { ok: true }, 200, { 'Set-Cookie': clearSessionCookie() })
 }

@@ -82,7 +82,10 @@ const parseCookies = (headerValue = '') => Object.fromEntries(
 )
 
 export const getSessionFromRequest = (request) => {
-  const cookieHeader = request.headers.get('cookie') ?? ''
+  const headers = request?.headers
+  const cookieHeader = typeof headers?.get === 'function'
+    ? headers.get('cookie') ?? ''
+    : headers?.cookie ?? headers?.Cookie ?? ''
   const cookies = parseCookies(cookieHeader)
   const token = cookies[SESSION_COOKIE_NAME]
 
