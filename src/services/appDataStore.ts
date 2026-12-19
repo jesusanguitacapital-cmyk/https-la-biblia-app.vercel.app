@@ -1,27 +1,8 @@
 import type { AppData } from '../types'
-import { supabase } from './supabase'
 
-const TABLE_NAME = 'app_data_snapshots'
-const METADATA_KEY = 'la_biblia_app_data'
-const METADATA_UPDATED_AT_KEY = 'la_biblia_app_data_updated_at'
 const LOCAL_DEVICE_USER_ID = 'local-device-user'
 const LOCAL_APP_DATA_KEY = 'trading-coach-data'
-
-const shouldUseMetadataFallback = (error: unknown) => {
-  if (!error || typeof error !== 'object') return false
-  const maybeError = error as { code?: string; message?: string; status?: number }
-  const message = maybeError.message?.toLowerCase() ?? ''
-
-  return maybeError.code === 'PGRST205'
-    || maybeError.code === '42P01'
-    || maybeError.code === '42501'
-    || maybeError.status === 401
-    || maybeError.status === 403
-    || message.includes('app_data_snapshots')
-    || message.includes('schema cache')
-    || message.includes('permission denied')
-    || message.includes('row-level security')
-}
+const APP_DATA_ENDPOINT = '/api/app-data'
 
 const isLocalDeviceUser = (userId: string) => userId === LOCAL_DEVICE_USER_ID
 
@@ -38,30 +19,12 @@ const writeLocalAppData = (appData: AppData) => {
   window.localStorage.setItem(LOCAL_APP_DATA_KEY, JSON.stringify(appData))
 }
 
-const loadFromUserMetadata = async (userId: string): Promise<AppData | null> => {
-  if (!supabase) return null
-
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  if (!data.user || data.user.id !== userId) return null
-
-  const snapshot = data.user.user_metadata?.[METADATA_KEY]
-  return snapshot && typeof snapshot === 'object' ? snapshot as AppData : null
-}
-
-const saveToUserMetadata = async (appData: AppData) => {
-  if (!supabase) {
-    throw new Error('Supabase no está configurado.')
+const parseJson = async <T,>(response: Response): Promise<T | null> => {
+  try {
+    return await response.json() as T
+  } catch {
+    return null
   }
-
-  const { error } = await supabase.auth.updateUser({
-    data: {
-      [METADATA_KEY]: appData,
-      [METADATA_UPDATED_AT_KEY]: new Date().toISOString(),
-    },
-  })
-
-  if (error) throw error
 }
 
 export const loadUserAppData = async (userId: string): Promise<AppData | null> => {
@@ -69,22 +32,22 @@ export const loadUserAppData = async (userId: string): Promise<AppData | null> =
     return readLocalAppData()
   }
 
-  if (!supabase) return null
+  const response = await fetch(APP_DATA_ENDPOINT, {
+    credentials: 'include',
+    cache: 'no-store',
+  })
 
-  const { data, error } = await supabase
-    .from(TABLE_NAME)
-    .select('data')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  if (error) {
-    if (shouldUseMetadataFallback(error)) {
-      return loadFromUserMetadata(userId)
-    }
-    throw error
+  if (response.status === 404) {
+    return null
   }
 
-  return (data?.data as AppData | undefined) ?? await loadFromUserMetadata(userId)
+  const payload = await parseJson<{ error?: string; data?: AppData | null }>(response)
+
+  if (!response.ok) {
+    throw new Error(payload?.error ?? 'No se pudieron cargar los datos online.')
+  }
+
+  return payload?.data ?? null
 }
 
 export const saveUserAppData = async (userId: string, appData: AppData) => {
@@ -93,23 +56,18 @@ export const saveUserAppData = async (userId: string, appData: AppData) => {
     return
   }
 
-  if (!supabase) {
-    throw new Error('Supabase no está configurado.')
-  }
+  const response = await fetch(APP_DATA_ENDPOINT, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(appData),
+  })
 
-  const { error } = await supabase
-    .from(TABLE_NAME)
-    .upsert({
-      user_id: userId,
-      data: appData,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id' })
+  const payload = await parseJson<{ error?: string }>(response)
 
-  if (error) {
-    if (shouldUseMetadataFallback(error)) {
-      await saveToUserMetadata(appData)
-      return
-    }
-    throw error
+  if (!response.ok) {
+    throw new Error(payload?.error ?? 'No se pudieron guardar los datos online.')
   }
 }
