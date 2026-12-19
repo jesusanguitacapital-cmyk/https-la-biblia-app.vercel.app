@@ -44,7 +44,8 @@ interface OfficeConfig {
 interface OfficeViewProps { onOpenJournal: () => void }
 type DragState = { type: 'worker' | 'furniture'; id: string; offsetCol: number; offsetRow: number }
 
-const OFFICE_STORAGE_KEY = 'jesus-anguita-capital-office-v1'
+const OFFICE_STORAGE_KEY = 'jesus-anguita-capital-office-v2'
+const LEGACY_OFFICE_STORAGE_KEY = 'jesus-anguita-capital-office-v1'
 const MAX_COLS = 18
 const MAX_ROWS = 14
 const DEFAULT_COLS = 15
@@ -65,7 +66,7 @@ const sameCell = (a: Cell, b: Cell) => a.col === b.col && a.row === b.row
 const distance = (a: Cell, b: Cell) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row))
 
 const defaultWorkers = (): Worker[] => {
-  const cells = [{ col: 3, row: 2 }, { col: 5, row: 2 }, { col: 7, row: 2 }, { col: 9, row: 2 }, { col: 11, row: 2 }, { col: 3, row: 6 }, { col: 5, row: 6 }, { col: 7, row: 6 }, { col: 9, row: 6 }, { col: 11, row: 6 }]
+  const cells = [{ col: 3, row: 3 }, { col: 7, row: 2 }, { col: 9, row: 3 }, { col: 12, row: 3 }, { col: 6, row: 5 }, { col: 9, row: 5 }, { col: 3, row: 8 }, { col: 6, row: 8 }, { col: 9, row: 8 }, { col: 12, row: 7 }]
   return cells.map((cell, index) => ({
     id: `worker-${String(index + 1).padStart(2, '0')}`,
     name: `Trabajador ${String(index + 1).padStart(2, '0')}`,
@@ -77,18 +78,20 @@ const defaultWorkers = (): Worker[] => {
 }
 
 const defaultFurniture = (): Furniture[] => [
-  { id: 'reception', kind: 'reception', label: 'Recepción', cell: { col: 1, row: 1 }, w: 3, h: 1, rotation: 0, color: '#b67c4e' },
-  { id: 'director-desk', kind: 'desk', label: 'Despacho del director', cell: { col: 11, row: 1 }, w: 2, h: 1, rotation: 0, color: '#55708f' },
-  ...[2, 4, 6, 8, 10].map((col, index) => ({ id: `desk-${index}`, kind: 'desk' as const, label: 'Puesto de trabajo', cell: { col, row: 3 }, w: 2, h: 1, rotation: 0, color: '#345477' })),
-  { id: 'meeting', kind: 'boardroom', label: 'Mesa de reuniones', cell: { col: 5, row: 8 }, w: 5, h: 1, rotation: 0, color: '#614679' },
-  { id: 'sofa', kind: 'lounge', label: 'Sofá de descanso', cell: { col: 11, row: 8 }, w: 3, h: 1, rotation: 0, color: '#2c8a83' },
-  { id: 'screen', kind: 'screen', label: 'Pantalla financiera', cell: { col: 1, row: 8 }, w: 2, h: 1, rotation: 0, color: '#3e74a8' },
-  { id: 'plant-1', kind: 'plant', label: 'Planta', cell: { col: 0, row: 4 }, w: 1, h: 1, rotation: 0, color: '#3fc27f' },
-  { id: 'plant-2', kind: 'plant', label: 'Planta', cell: { col: 14, row: 4 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
-  { id: 'server', kind: 'server', label: 'Servidor', cell: { col: 13, row: 5 }, w: 1, h: 2, rotation: 0, color: '#34445f' },
+  { id: 'reception', kind: 'reception', label: 'Recepción JAC', cell: { col: 1, row: 5 }, w: 3, h: 1, rotation: 0, color: '#bd7b39' },
+  { id: 'director-desk', kind: 'desk', label: 'Despacho del director', cell: { col: 3, row: 2 }, w: 2, h: 1, rotation: 0, color: '#a66a35' },
+  ...[{ col: 5, row: 4 }, { col: 8, row: 4 }, { col: 11, row: 4 }, { col: 4, row: 7 }, { col: 8, row: 7 }, { col: 11, row: 7 }].map((cell, index) => ({ id: `desk-${index}`, kind: 'desk' as const, label: 'Puesto de trabajo', cell, w: 2, h: 1, rotation: 0, color: '#b87332' })),
+  { id: 'meeting', kind: 'boardroom', label: 'Mesa de reuniones', cell: { col: 7, row: 1 }, w: 5, h: 1, rotation: 0, color: '#b97937' },
+  { id: 'sofa', kind: 'lounge', label: 'Sala de descanso', cell: { col: 1, row: 8 }, w: 3, h: 1, rotation: 0, color: '#536a87' },
+  { id: 'screen', kind: 'screen', label: 'Pantalla financiera', cell: { col: 0, row: 2 }, w: 2, h: 1, rotation: 0, color: '#236fa9' },
+  { id: 'screen-right', kind: 'screen', label: 'Mercados globales', cell: { col: 13, row: 2 }, w: 2, h: 1, rotation: 0, color: '#236fa9' },
+  { id: 'plant-1', kind: 'plant', label: 'Planta', cell: { col: 0, row: 7 }, w: 1, h: 1, rotation: 0, color: '#3fc27f' },
+  { id: 'plant-2', kind: 'plant', label: 'Planta', cell: { col: 14, row: 5 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
+  { id: 'plant-3', kind: 'plant', label: 'Planta', cell: { col: 13, row: 8 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
+  { id: 'server', kind: 'server', label: 'Servidores', cell: { col: 7, row: 9 }, w: 1, h: 2, rotation: 0, color: '#34445f' },
 ]
 
-const defaultConfig = (): OfficeConfig => ({ player: { col: 7, row: 9 }, workers: defaultWorkers(), furniture: defaultFurniture(), roomCols: DEFAULT_COLS, roomRows: DEFAULT_ROWS, floorStyle: 'blue', wallStyle: 'brick', ambientSound: false })
+const defaultConfig = (): OfficeConfig => ({ player: { col: 7, row: 6 }, workers: defaultWorkers(), furniture: defaultFurniture(), roomCols: DEFAULT_COLS, roomRows: DEFAULT_ROWS, floorStyle: 'wood', wallStyle: 'blue', ambientSound: false })
 
 const toCell = (value: unknown, max: number, percent = false) => {
   const number = Number(value)
@@ -111,13 +114,15 @@ const migrateFurniture = (raw: Partial<Furniture> & { x?: number; y?: number }, 
 const readConfig = (): OfficeConfig => {
   const fallback = defaultConfig()
   try {
-    const raw = window.localStorage.getItem(OFFICE_STORAGE_KEY)
+    const hasCurrentLayout = Boolean(window.localStorage.getItem(OFFICE_STORAGE_KEY))
+    const raw = window.localStorage.getItem(OFFICE_STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_OFFICE_STORAGE_KEY)
     if (!raw) return fallback
     const saved = JSON.parse(raw) as Partial<OfficeConfig> & { workers?: Array<Partial<Worker> & { x?: number; y?: number }>; furniture?: Array<Partial<Furniture> & { x?: number; y?: number }> }
     const oldWorkers = Array.isArray(saved.workers) ? saved.workers : []
     const oldFurniture = Array.isArray(saved.furniture) ? saved.furniture : []
-    const workers = fallback.workers.map((worker) => { const found = oldWorkers.find((item) => item.id === worker.id); return found ? migrateWorker(found, worker) : worker })
-    const furniture = fallback.furniture.map((item) => { const found = oldFurniture.find((candidate) => candidate.id === item.id); return found ? migrateFurniture(found, item) : item })
+    const workers = fallback.workers.map((worker) => { const found = oldWorkers.find((item) => item.id === worker.id); return found ? (hasCurrentLayout ? migrateWorker(found, worker) : { ...worker, name: found.name ?? worker.name, description: found.description ?? worker.description, skin: found.skin ?? worker.skin, hair: found.hair ?? worker.hair, outfit: found.outfit ?? worker.outfit, accent: found.accent ?? worker.accent, accessory: found.accessory ?? worker.accessory, activity: found.activity ?? worker.activity }) : worker })
+    const furniture = fallback.furniture.map((item) => { const found = oldFurniture.find((candidate) => candidate.id === item.id); return found ? (hasCurrentLayout ? migrateFurniture(found, item) : { ...item, label: found.label ?? item.label, color: found.color ?? item.color, rotation: found.rotation ?? item.rotation }) : item })
+    if (!hasCurrentLayout) return { ...fallback, floorStyle: saved.floorStyle ?? fallback.floorStyle, wallStyle: saved.wallStyle ?? fallback.wallStyle, ambientSound: Boolean(saved.ambientSound), workers, furniture }
     const extraWorkers = oldWorkers.filter((item) => !fallback.workers.some((worker) => worker.id === item.id)).map((item, index) => migrateWorker(item, { ...fallback.workers[index % fallback.workers.length], id: item.id ?? id('worker'), name: item.name ?? `Trabajador ${index + 11}` }))
     const extraFurniture = oldFurniture.filter((item) => !fallback.furniture.some((furnitureItem) => furnitureItem.id === item.id)).map((item) => migrateFurniture(item, { id: item.id ?? id('furniture'), kind: item.kind ?? 'desk', label: item.label ?? 'Mueble', cell: { col: 7, row: 5 }, w: 2, h: 1, rotation: 0, color: '#55708f' }))
     return { ...fallback, ...saved, player: saved.player ? { col: toCell(saved.player.col, MAX_COLS), row: toCell(saved.player.row, MAX_ROWS) } : fallback.player, workers: [...workers, ...extraWorkers], furniture: [...furniture, ...extraFurniture], roomCols: clamp(Number(saved.roomCols) || DEFAULT_COLS, 10, MAX_COLS), roomRows: clamp(Number(saved.roomRows) || DEFAULT_ROWS, 8, MAX_ROWS) }
@@ -247,6 +252,7 @@ export default function OfficeView({ onOpenJournal }: OfficeViewProps) {
     <main className="habbo-main">
       <section className="habbo-room-panel"><div className="habbo-room-toolbar"><div><span className="habbo-overline">JAC / TRADING HEADQUARTERS</span><h2>Oficina financiera isométrica</h2></div><div className="habbo-room-stats"><span><b>{config.workers.length}</b> NPC</span><span><b>{config.furniture.length}</b> muebles</span><span className="habbo-room-status"><i /> ROOM OPEN</span></div></div>
         <div className={`habbo-room-view ${editing ? 'is-editing' : ''}`} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}><div className={`habbo-room-wall wall-${config.wallStyle}`}><div className="habbo-wall-sign"><small>EST. 2026 · PRIVATE CAPITAL</small><strong>JESÚS ANGUITA<br /><b>CAPITAL</b></strong></div><div className="habbo-wall-frame frame-left">CHARTS</div><div className="habbo-wall-frame frame-right">JAC</div></div><div className="habbo-wall-side side-left" /><div className="habbo-wall-side side-right" />
+          <nav className="habbo-reference-menu" aria-label="Menú de la oficina"><div className="reference-menu-title"><span>▰</span><strong>Menú</strong></div><button type="button" onClick={startEditing}><span>✎</span> Editar oficina</button><button type="button" onClick={() => { setSelectedWorkerId(config.workers[0]?.id ?? null); setProfileOpen(true); setStatus('Panel de personajes abierto') }}><span>♟</span> Personajes</button><button type="button" onClick={() => setStatus('Configuración de la sala lista')}><span>⚙</span> Configuración</button><button type="button" onClick={openJournal}><span>↩</span> Volver a La Biblia</button></nav>
           <div ref={floorRef} className={`habbo-floor floor-${config.floorStyle}`}>
             {tiles.map((cell) => <button type="button" key={keyOf(cell)} className={`habbo-tile ${!walkable(cell, config) ? 'is-occupied' : ''} ${previewCell && sameCell(previewCell, cell) ? 'is-preview' : ''}`} style={{ left: `${50 + (cell.col - cell.row) * TILE_X}%`, top: `${TILE_TOP + (cell.col + cell.row) * TILE_Y}%`, zIndex: 3 + cell.col + cell.row }} onClick={() => tileClick(cell)} aria-label={`Baldosa ${cell.col + 1}, ${cell.row + 1}`} />)}
             {config.furniture.map((item) => <div key={item.id} className={`habbo-furniture furniture-${item.kind} ${selectedFurnitureId === item.id ? 'is-selected' : ''}`} style={furnitureStyle(item)} role="button" tabIndex={editing ? 0 : -1} onPointerDown={(event) => beginDrag('furniture', item.id, event)} onClick={(event) => { event.stopPropagation(); if (editing) setSelectedFurnitureId(item.id) }} aria-label={item.label}><span>{symbol(item.kind)}</span>{item.kind !== 'plant' ? <small>{item.label}</small> : null}</div>)}
@@ -256,7 +262,7 @@ export default function OfficeView({ onOpenJournal }: OfficeViewProps) {
             {profileOpen && selectedWorker && !editing ? <div className="habbo-profile-window" onPointerDown={(event) => event.stopPropagation()}><div className="pixel-window-bar"><span>FICHA DEL PERSONAJE</span><button type="button" onClick={() => setProfileOpen(false)}>×</button></div><div className="habbo-profile-content"><div className="habbo-profile-avatar" style={workerStyle(selectedWorker)}><span className="pixel-person"><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span></div><div><h3>{selectedWorker.name}</h3><span>{ACTIVITY_LABELS[selectedWorker.activity]}</span></div><p>{selectedWorker.description}</p><button type="button" onClick={startEditing}>Editar personaje →</button></div></div> : null}
             {mobile && !editing ? <div className="habbo-dpad"><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col, row: playerRef.current.row - 1 })}>↑</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col - 1, row: playerRef.current.row })}>←</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col, row: playerRef.current.row + 1 })}>↓</button><button type="button" onPointerDown={() => moveTo({ col: playerRef.current.col + 1, row: playerRef.current.row })}>→</button></div> : null}
             <div className="habbo-room-help"><span>CLICK</span> caminar · <span>WASD</span> mover · <span>E</span> ficha</div>
-          </div><div className="habbo-room-caption"><i /> navegación por baldosas isométricas</div>
+          </div><div className="habbo-reference-bottom"><div className="reference-player-card"><span className="reference-avatar"><span className="pixel-person"><em className="pixel-head" /><em className="pixel-hair" /><em className="pixel-body" /><em className="pixel-legs" /></span></span><span><strong>Jesús</strong><small>CEO · DIRECTOR</small></span></div><div className="reference-bottom-actions"><button type="button" onClick={() => setStatus('Mensajes de la oficina')}>•••</button><button type="button" onClick={() => { setSelectedWorkerId(config.workers[0]?.id ?? null); setProfileOpen(true) }}>♟</button><button type="button" onClick={() => setStatus('Logros de Jesús Anguita Capital')}>♛</button><button type="button" onClick={() => setStatus('Catálogo de muebles disponible en Editar oficina')}>▱</button><button type="button" onClick={startEditing}>⚙</button></div><button type="button" className="reference-module-button" onClick={openJournal}><span>▥</span> Acceso a módulos</button></div><div className="habbo-room-caption"><i /> navegación por baldosas isométricas</div>
         </div>
       </section>
       <aside className={`habbo-sidebar ${editing ? 'is-editing' : ''}`}><div className="habbo-sidebar-header"><div><span className="habbo-overline">CONTROL DEL DIRECTOR</span><h2>{editing ? 'Editor de habitación' : 'Mi oficina'}</h2></div>{!editing ? <button type="button" className="habbo-edit-button" onClick={startEditing}>✎ Editar mi oficina</button> : null}</div>
