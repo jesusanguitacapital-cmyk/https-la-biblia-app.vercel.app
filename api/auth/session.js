@@ -1,26 +1,27 @@
 import { clearSessionCookie, getSessionFromRequest, toAuthUser } from '../_lib/auth.js'
-import { json } from '../_lib/http.js'
+import { sendJson } from '../_lib/http.js'
 import { loadUserRecordById } from '../_lib/store.js'
 
-export default async function handler(request) {
+export default async function handler(request, response) {
   if (request.method !== 'GET') {
-    return json({ error: 'Metodo no permitido.' }, 405)
+    return sendJson(response, { error: 'Metodo no permitido.' }, 405)
   }
 
   const session = getSessionFromRequest(request)
   if (!session?.sub) {
-    return json({ user: null }, 401)
+    return sendJson(response, { user: null }, 401)
   }
 
   const userRecord = await loadUserRecordById(session.sub)
 
   if (!userRecord) {
-    return json(
+    return sendJson(
+      response,
       { user: null, error: 'La cuenta ya no existe en el backend.' },
       401,
       { 'Set-Cookie': clearSessionCookie() },
     )
   }
 
-  return json({ user: toAuthUser(userRecord) })
+  return sendJson(response, { user: toAuthUser(userRecord) })
 }
