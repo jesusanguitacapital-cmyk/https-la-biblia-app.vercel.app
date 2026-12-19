@@ -9,6 +9,7 @@ import { extractOperationFromImage } from './aiVision'
 import type { OperationExtractionDraft, OperationExtractionResult } from './aiVision'
 import { useAuth } from './contexts/AuthContext'
 import { loadUserAppData, saveUserAppData } from './services/appDataStore'
+import OfficeView from './components/OfficeView'
 
 const AlgorithmsModule = lazy(() => import('./AlgorithmsModule'))
 
@@ -975,6 +976,7 @@ function App() {
   const [pendingExtraction, setPendingExtraction] = useState<OperationExtractionResult | null>(null)
   const [pendingScreenshotPath, setPendingScreenshotPath] = useState('')
   const extractionRunRef = useRef(0)
+  const [showOffice, setShowOffice] = useState(true)
 
   useEffect(() => {
     if (isStrategyModalOpen) {
@@ -2546,6 +2548,10 @@ function App() {
     setCalendarMonthDate(new Date(today.getFullYear(), today.getMonth(), 1))
   }
 
+  if (showOffice) {
+    return <OfficeView onOpenJournal={() => setShowOffice(false)} />
+  }
+
   return (
     <div
       className="app-shell apple-theme light-theme"
@@ -2571,6 +2577,10 @@ function App() {
           </div>
         </div>
         <div className="top-actions">
+          <button type="button" className="sidebar-action-button office-entry-button" onClick={() => setShowOffice(true)}>
+            <span aria-hidden="true">⌂</span>
+            <strong>Oficina JAC</strong>
+          </button>
           <div className="environment-switcher module-switcher">
             <button type="button" className={selectedModule === 'strategies' ? 'pill active' : 'pill'} onClick={() => setSelectedModule('strategies')}>CONTROL DE ESTRATEGIAS</button>
             <button type="button" className={selectedModule === 'accounts' ? 'pill active' : 'pill'} onClick={() => setSelectedModule('accounts')}>CONTROL DE CUENTAS</button>
