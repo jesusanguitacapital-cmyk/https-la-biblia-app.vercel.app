@@ -1,0 +1,646 @@
+{
+ "version": 1,
+ "grid": {
+  "w": 18,
+  "h": 14,
+  "tile": [
+   64,
+   32
+  ],
+  "wallHeight": 128
+ },
+ "player": {
+  "name": "JESÚS",
+  "role": "CEO · DIRECTOR",
+  "spawn": [
+   9,
+   6
+  ]
+ },
+ "walls": {
+  "ne": [
+   {
+    "gx": 0,
+    "kind": "plain"
+   },
+   {
+    "gx": 1,
+    "kind": "plain"
+   },
+   {
+    "gx": 2,
+    "kind": "plain"
+   },
+   {
+    "gx": 3,
+    "kind": "window"
+   },
+   {
+    "gx": 4,
+    "kind": "window"
+   },
+   {
+    "gx": 5,
+    "kind": "plain"
+   },
+   {
+    "gx": 6,
+    "kind": "plain"
+   },
+   {
+    "gx": 7,
+    "kind": "plain"
+   },
+   {
+    "gx": 8,
+    "kind": "plain"
+   },
+   {
+    "gx": 9,
+    "kind": "window"
+   },
+   {
+    "gx": 10,
+    "kind": "window"
+   },
+   {
+    "gx": 11,
+    "kind": "plain"
+   },
+   {
+    "gx": 12,
+    "kind": "plain"
+   },
+   {
+    "gx": 13,
+    "kind": "plain"
+   },
+   {
+    "gx": 14,
+    "kind": "plain"
+   },
+   {
+    "gx": 15,
+    "kind": "plain"
+   },
+   {
+    "gx": 16,
+    "kind": "plain"
+   },
+   {
+    "gx": 17,
+    "kind": "plain"
+   }
+  ],
+  "nw": [
+   {
+    "gy": 0,
+    "kind": "plain"
+   },
+   {
+    "gy": 1,
+    "kind": "plain"
+   },
+   {
+    "gy": 2,
+    "kind": "plain"
+   },
+   {
+    "gy": 3,
+    "kind": "window"
+   },
+   {
+    "gy": 4,
+    "kind": "window"
+   },
+   {
+    "gy": 5,
+    "kind": "plain"
+   },
+   {
+    "gy": 6,
+    "kind": "plain"
+   },
+   {
+    "gy": 7,
+    "kind": "plain"
+   },
+   {
+    "gy": 8,
+    "kind": "window"
+   },
+   {
+    "gy": 9,
+    "kind": "window"
+   },
+   {
+    "gy": 10,
+    "kind": "plain"
+   },
+   {
+    "gy": 11,
+    "kind": "plain"
+   },
+   {
+    "gy": 12,
+    "kind": "door"
+   },
+   {
+    "gy": 13,
+    "kind": "plain"
+   }
+  ]
+ },
+ "objects": [
+  {
+   "id": "desk_w01",
+   "type": "desk",
+   "gx": 3,
+   "gy": 4,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w01",
+   "type": "chair",
+   "gx": 3,
+   "gy": 3,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w01",
+   "type": "monitor",
+   "gx": 4,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w01"
+  },
+  {
+   "id": "keyboard_w01",
+   "type": "keyboard",
+   "gx": 3,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w01"
+  },
+  {
+   "id": "desk_w02",
+   "type": "desk",
+   "gx": 6,
+   "gy": 4,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w02",
+   "type": "chair",
+   "gx": 6,
+   "gy": 3,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w02",
+   "type": "monitor",
+   "gx": 7,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w02"
+  },
+  {
+   "id": "keyboard_w02",
+   "type": "keyboard",
+   "gx": 6,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w02"
+  },
+  {
+   "id": "desk_w03",
+   "type": "desk",
+   "gx": 9,
+   "gy": 4,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w03",
+   "type": "chair",
+   "gx": 9,
+   "gy": 3,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w03",
+   "type": "monitor",
+   "gx": 10,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w03"
+  },
+  {
+   "id": "keyboard_w03",
+   "type": "keyboard",
+   "gx": 9,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w03"
+  },
+  {
+   "id": "desk_w04",
+   "type": "desk",
+   "gx": 12,
+   "gy": 4,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w04",
+   "type": "chair",
+   "gx": 12,
+   "gy": 3,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w04",
+   "type": "monitor",
+   "gx": 13,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w04"
+  },
+  {
+   "id": "keyboard_w04",
+   "type": "keyboard",
+   "gx": 12,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w04"
+  },
+  {
+   "id": "desk_w05",
+   "type": "desk",
+   "gx": 15,
+   "gy": 4,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w05",
+   "type": "chair",
+   "gx": 15,
+   "gy": 3,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w05",
+   "type": "monitor",
+   "gx": 16,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w05"
+  },
+  {
+   "id": "keyboard_w05",
+   "type": "keyboard",
+   "gx": 15,
+   "gy": 4,
+   "rotation": 0,
+   "mount": "desk_w05"
+  },
+  {
+   "id": "desk_w06",
+   "type": "desk",
+   "gx": 3,
+   "gy": 9,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w06",
+   "type": "chair",
+   "gx": 3,
+   "gy": 8,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w06",
+   "type": "monitor",
+   "gx": 4,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w06"
+  },
+  {
+   "id": "keyboard_w06",
+   "type": "keyboard",
+   "gx": 3,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w06"
+  },
+  {
+   "id": "desk_w07",
+   "type": "desk",
+   "gx": 6,
+   "gy": 9,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w07",
+   "type": "chair",
+   "gx": 6,
+   "gy": 8,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w07",
+   "type": "monitor",
+   "gx": 7,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w07"
+  },
+  {
+   "id": "keyboard_w07",
+   "type": "keyboard",
+   "gx": 6,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w07"
+  },
+  {
+   "id": "desk_w08",
+   "type": "desk",
+   "gx": 9,
+   "gy": 9,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w08",
+   "type": "chair",
+   "gx": 9,
+   "gy": 8,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w08",
+   "type": "monitor",
+   "gx": 10,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w08"
+  },
+  {
+   "id": "keyboard_w08",
+   "type": "keyboard",
+   "gx": 9,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w08"
+  },
+  {
+   "id": "desk_w09",
+   "type": "desk",
+   "gx": 12,
+   "gy": 9,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w09",
+   "type": "chair",
+   "gx": 12,
+   "gy": 8,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w09",
+   "type": "monitor",
+   "gx": 13,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w09"
+  },
+  {
+   "id": "keyboard_w09",
+   "type": "keyboard",
+   "gx": 12,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w09"
+  },
+  {
+   "id": "desk_w10",
+   "type": "desk",
+   "gx": 15,
+   "gy": 9,
+   "rotation": 0
+  },
+  {
+   "id": "chair_w10",
+   "type": "chair",
+   "gx": 15,
+   "gy": 8,
+   "rotation": 180
+  },
+  {
+   "id": "monitor_w10",
+   "type": "monitor",
+   "gx": 16,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w10"
+  },
+  {
+   "id": "keyboard_w10",
+   "type": "keyboard",
+   "gx": 15,
+   "gy": 9,
+   "rotation": 0,
+   "mount": "desk_w10"
+  },
+  {
+   "id": "sign_logo",
+   "type": "sign_logo",
+   "gx": 13,
+   "gy": 0,
+   "rotation": 0,
+   "wall": "ne",
+   "w": 4,
+   "text": "JESÚS ANGUITA CAPITAL",
+   "subtitle": "PRIVATE TRADING OFFICE"
+  },
+  {
+   "id": "shelf_1",
+   "type": "bookshelf",
+   "gx": 6,
+   "gy": 0,
+   "rotation": 0,
+   "wall": "ne"
+  },
+  {
+   "id": "shelf_2",
+   "type": "bookshelf",
+   "gx": 7,
+   "gy": 0,
+   "rotation": 0,
+   "wall": "ne"
+  },
+  {
+   "id": "shelf_3",
+   "type": "bookshelf",
+   "gx": 0,
+   "gy": 6,
+   "rotation": 0,
+   "wall": "nw"
+  },
+  {
+   "id": "plant_1",
+   "type": "plant",
+   "gx": 1,
+   "gy": 1,
+   "rotation": 0
+  },
+  {
+   "id": "plant_2",
+   "type": "plant",
+   "gx": 16,
+   "gy": 1,
+   "rotation": 0
+  },
+  {
+   "id": "plant_3",
+   "type": "plant",
+   "gx": 16,
+   "gy": 12,
+   "rotation": 0
+  },
+  {
+   "id": "plant_4",
+   "type": "plant",
+   "gx": 9,
+   "gy": 13,
+   "rotation": 0
+  },
+  {
+   "id": "rug_1",
+   "type": "rug",
+   "gx": 2,
+   "gy": 10,
+   "rotation": 0
+  },
+  {
+   "id": "coffee_1",
+   "type": "coffee_table",
+   "gx": 3,
+   "gy": 11,
+   "rotation": 0
+  },
+  {
+   "id": "sofa_1",
+   "type": "sofa",
+   "gx": 2,
+   "gy": 13,
+   "rotation": 0
+  },
+  {
+   "id": "cooler_1",
+   "type": "water_cooler",
+   "gx": 8,
+   "gy": 13,
+   "rotation": 0
+  },
+  {
+   "id": "lamp_1",
+   "type": "lamp",
+   "gx": 1,
+   "gy": 6,
+   "rotation": 0
+  }
+ ],
+ "workers": [
+  {
+   "id": "w01",
+   "label": "Trabajador 01",
+   "chairId": "chair_w01",
+   "moduleId": null,
+   "zone": "TRADING FLOOR"
+  },
+  {
+   "id": "w02",
+   "label": "Trabajador 02",
+   "chairId": "chair_w02",
+   "moduleId": null,
+   "zone": "TRADING FLOOR"
+  },
+  {
+   "id": "w03",
+   "label": "Trabajador 03",
+   "chairId": "chair_w03",
+   "moduleId": null,
+   "zone": "TRADING FLOOR"
+  },
+  {
+   "id": "w04",
+   "label": "Trabajador 04",
+   "chairId": "chair_w04",
+   "moduleId": null,
+   "zone": "TRADING FLOOR"
+  },
+  {
+   "id": "w05",
+   "label": "Trabajador 05",
+   "chairId": "chair_w05",
+   "moduleId": null,
+   "zone": "TRADING FLOOR"
+  },
+  {
+   "id": "w06",
+   "label": "Trabajador 06",
+   "chairId": "chair_w06",
+   "moduleId": null,
+   "zone": "DATA & RISK"
+  },
+  {
+   "id": "w07",
+   "label": "Trabajador 07",
+   "chairId": "chair_w07",
+   "moduleId": null,
+   "zone": "DATA & RISK"
+  },
+  {
+   "id": "w08",
+   "label": "Trabajador 08",
+   "chairId": "chair_w08",
+   "moduleId": null,
+   "zone": "DATA & RISK"
+  },
+  {
+   "id": "w09",
+   "label": "Trabajador 09",
+   "chairId": "chair_w09",
+   "moduleId": null,
+   "zone": "DATA & RISK"
+  },
+  {
+   "id": "w10",
+   "label": "Trabajador 10",
+   "chairId": "chair_w10",
+   "moduleId": null,
+   "zone": "DATA & RISK"
+  }
+ ],
+ "zones": [
+  {
+   "id": "z1",
+   "label": "TRADING FLOOR",
+   "gx": 2,
+   "gy": 1
+  },
+  {
+   "id": "z2",
+   "label": "DATA & RISK",
+   "gx": 2,
+   "gy": 6
+  },
+  {
+   "id": "z3",
+   "label": "DESCANSO",
+   "gx": 2,
+   "gy": 10
+  }
+ ]
+}
