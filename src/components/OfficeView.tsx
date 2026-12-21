@@ -1,255 +1,161 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { AvatarSprite, FurnitureSprite, WallBookcase, WallChart } from './OfficeSprites'
-import type { AvatarAccessory, AvatarActivity, FurnitureSpriteKind } from './OfficeSprites'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import defaultLayoutJson from '../office/default_layout.json'
+import { OFFICE_CATALOG } from '../office/catalog'
+import { buildWalkGrid, canPlace, footprint, roomOrigin, screenToGrid } from '../office/geometry'
+import { cloneLayout, sanitizeLayout } from '../office/layout'
+import type { LayoutObject, LayoutWorker, OfficeLayout } from '../office/layout'
+import { drawScene, LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../office/renderer'
 import './Office.css'
 
-type Cell = { col: number; row: number }
-type Activity = AvatarActivity
-type FurnitureKind = FurnitureSpriteKind
-
-interface Worker {
-  id: string
-  name: string
-  description: string
-  cell: Cell
-  skin: string
-  hair: string
-  outfit: string
-  accent: string
-  accessory: AvatarAccessory
-  activity: Activity
-}
-
-interface Furniture {
-  id: string
-  kind: FurnitureKind
-  label: string
-  cell: Cell
-  w: number
-  h: number
-  rotation: number
-  color: string
-}
-
-interface OfficeConfig {
-  player: Cell
-  workers: Worker[]
-  furniture: Furniture[]
-  roomCols: number
-  roomRows: number
-  floorStyle: 'oak' | 'sand' | 'blue'
-  wallStyle: 'midnight' | 'navy' | 'plum'
-  ambientSound: boolean
-}
+type ToolType = keyof typeof OFFICE_CATALOG | 'workstation'
+type GridPoint = { gx: number; gy: number }
+type DragState = { kind: 'object' | 'worker'; id: string; origin: GridPoint }
 
 interface OfficeViewProps { onOpenJournal: () => void }
-type DragState = { type: 'worker' | 'furniture'; id: string; offsetCol: number; offsetRow: number }
 
-const STORAGE_KEY = 'jesus-anguita-capital-office-v4'
-const LEGACY_KEYS = ['jesus-anguita-capital-office-v3', 'jesus-anguita-capital-office-v2', 'jesus-anguita-capital-office-v1']
-const MAX_COLS = 14
-const MAX_ROWS = 10
-const ISO_X = 3.35
-const ISO_Y = 3.8
-const ISO_TOP = 7
-const SKINS = ['#f4c7a1', '#d89572', '#8f553c', '#f0b18a', '#b86f4b']
-const HAIR = ['#17233b', '#4b2d23', '#8b5a2b', '#c47a3c', '#d9d9df']
-const OUTFITS = ['#2459d6', '#1d8f78', '#b34775', '#6b45bf', '#c16c2b', '#293349']
-const ACTIVITIES: Activity[] = ['desk', 'screen', 'idle', 'walk']
-const ACTIVITY_LABELS: Record<Activity, string> = { desk: 'Trabajando', walk: 'Caminando', screen: 'En una pantalla', idle: 'En reposo' }
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
-const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-const keyOf = (cell: Cell) => `${cell.col},${cell.row}`
-const sameCell = (a: Cell, b: Cell) => a.col === b.col && a.row === b.row
-const distance = (a: Cell, b: Cell) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row))
-
-const defaultWorkers = (): Worker[] => {
-  const cells = [{ col: 2, row: 3 }, { col: 5, row: 3 }, { col: 8, row: 3 }, { col: 4, row: 6 }, { col: 7, row: 6 }, { col: 10, row: 6 }, { col: 3, row: 8 }, { col: 6, row: 8 }, { col: 9, row: 8 }, { col: 11, row: 5 }]
-  return cells.map((cell, index) => ({
-    id: `worker-${String(index + 1).padStart(2, '0')}`,
-    name: `Trabajador ${String(index + 1).padStart(2, '0')}`,
-    description: 'Perfil pendiente de personalizar. Este personaje es un NPC visual sin funciones conectadas a La Biblia.',
-    cell, skin: SKINS[index % SKINS.length], hair: HAIR[index % HAIR.length], outfit: OUTFITS[index % OUTFITS.length],
-    accent: ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa'][index % 5],
-    accessory: (['none', 'headset', 'cap', 'glasses', 'none'] as const)[index % 5], activity: ACTIVITIES[index % ACTIVITIES.length],
-  }))
-}
-
-const defaultFurniture = (): Furniture[] => [
-  { id: 'desk-01', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 2, row: 2 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-02', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 5, row: 2 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-03', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 8, row: 2 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-04', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 3, row: 5 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-05', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 6, row: 5 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-06', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 9, row: 5 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'desk-07', kind: 'desk', label: 'Puesto de trabajo', cell: { col: 5, row: 8 }, w: 2, h: 1, rotation: 0, color: '#b87332' },
-  { id: 'meeting', kind: 'boardroom', label: 'Mesa de reuniones', cell: { col: 6, row: 3 }, w: 3, h: 1, rotation: 0, color: '#b97937' },
-  { id: 'bookcase-left', kind: 'bookcase', label: 'Biblioteca', cell: { col: 0, row: 1 }, w: 1, h: 2, rotation: 0, color: '#6e3b24' },
-  { id: 'bookcase-right', kind: 'bookcase', label: 'Biblioteca', cell: { col: 12, row: 1 }, w: 1, h: 2, rotation: 0, color: '#6e3b24' },
-  { id: 'sofa', kind: 'lounge', label: 'Zona de descanso', cell: { col: 1, row: 7 }, w: 3, h: 1, rotation: 0, color: '#536a87' },
-  { id: 'screen', kind: 'screen', label: 'Pantalla financiera', cell: { col: 5, row: 0 }, w: 3, h: 1, rotation: 0, color: '#236fa9' },
-  { id: 'server', kind: 'server', label: 'Servidores', cell: { col: 10, row: 8 }, w: 1, h: 2, rotation: 0, color: '#34445f' },
-  { id: 'plant-01', kind: 'plant', label: 'Planta', cell: { col: 1, row: 0 }, w: 1, h: 1, rotation: 0, color: '#3fc27f' },
-  { id: 'plant-02', kind: 'plant', label: 'Planta', cell: { col: 11, row: 1 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
-  { id: 'plant-03', kind: 'plant', label: 'Planta', cell: { col: 12, row: 6 }, w: 1, h: 1, rotation: 0, color: '#67ce8d' },
-  { id: 'lamp-01', kind: 'lamp', label: 'Lámpara', cell: { col: 2, row: 5 }, w: 1, h: 1, rotation: 0, color: '#ffe994' },
-  { id: 'lamp-02', kind: 'lamp', label: 'Lámpara', cell: { col: 10, row: 4 }, w: 1, h: 1, rotation: 0, color: '#ffe994' },
+const STORAGE_KEY = 'officeLayout.v1'
+const LEGACY_KEYS = ['jesus-anguita-capital-office-v4', 'jesus-anguita-capital-office-v3', 'jesus-anguita-capital-office-v2', 'jesus-anguita-capital-office-v1']
+const WORKER_COLORS = [
+  ['#E8B48A', '#C77A3A', '#4F8F3A'], ['#A5694F', '#3B1F18', '#8E4FA8'], ['#E8B48A', '#5A2F1E', '#D9702A'], ['#E8B48A', '#7A4A2A', '#4A7AB8'], ['#E8B48A', '#B84A2A', '#8A3A2A'],
+  ['#8A5A3A', '#1E120E', '#E8913A'], ['#E8B48A', '#4A2A1A', '#4A6A8A'], ['#E8B48A', '#8A4A2A', '#8E4FA8'], ['#E8B48A', '#4B2D23', '#1D8F78'], ['#D89572', '#17233B', '#6B45BF'],
 ]
+const ACTIVITY_LABELS = { idle_sit: 'En reposo', typing: 'Trabajando', walk: 'Caminando', idle_stand: 'De pie' }
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+const keyOf = (cell: GridPoint) => `${cell.gx},${cell.gy}`
 
-const defaultConfig = (): OfficeConfig => ({ player: { col: 6, row: 7 }, workers: defaultWorkers(), furniture: defaultFurniture(), roomCols: MAX_COLS, roomRows: MAX_ROWS, floorStyle: 'oak', wallStyle: 'midnight', ambientSound: false })
-
-const readConfig = (): OfficeConfig => {
-  const fallback = defaultConfig()
+const readLegacyWorkers = (): Array<Partial<LayoutWorker> & { name?: string; outfit?: string }> => {
   try {
-    const raw = [STORAGE_KEY, ...LEGACY_KEYS].map((key) => window.localStorage.getItem(key)).find(Boolean)
-    if (!raw) return fallback
-    const saved = JSON.parse(raw) as Partial<OfficeConfig> & { workers?: Array<Partial<Worker>>; furniture?: Array<Partial<Furniture>> }
-    const oldWorkers = Array.isArray(saved.workers) ? saved.workers : []
-    const oldFurniture = Array.isArray(saved.furniture) ? saved.furniture : []
-    const workers = fallback.workers.map((worker) => {
-      const found = oldWorkers.find((item) => item.id === worker.id)
-      return found ? { ...worker, name: found.name ?? worker.name, description: found.description ?? worker.description, skin: found.skin ?? worker.skin, hair: found.hair ?? worker.hair, outfit: found.outfit ?? worker.outfit, accent: found.accent ?? worker.accent, accessory: found.accessory ?? worker.accessory, activity: found.activity ?? worker.activity } : worker
-    })
-    const furniture = fallback.furniture.map((item) => {
-      const found = oldFurniture.find((candidate) => candidate.id === item.id)
-      return found ? { ...item, label: found.label ?? item.label, color: found.color ?? item.color, rotation: found.rotation ?? item.rotation } : item
-    })
-    return { ...fallback, floorStyle: saved.floorStyle ?? fallback.floorStyle, wallStyle: saved.wallStyle ?? fallback.wallStyle, ambientSound: Boolean(saved.ambientSound), workers, furniture }
-  } catch { return fallback }
+    for (const key of LEGACY_KEYS) { const raw = window.localStorage.getItem(key); if (raw) { const parsed = JSON.parse(raw) as { workers?: Array<Partial<LayoutWorker> & { name?: string; outfit?: string }> }; if (Array.isArray(parsed.workers)) return parsed.workers } }
+  } catch { return [] }
+  return []
 }
 
-const furnitureCells = (item: Furniture) => Array.from({ length: item.w * item.h }, (_, index) => ({ col: item.cell.col + index % item.w, row: item.cell.row + Math.floor(index / item.w) }))
-const occupiedCells = (config: OfficeConfig, ignoreId?: string) => {
-  const cells = new Set<string>()
-  config.furniture.forEach((item) => { if (item.id !== ignoreId && item.kind !== 'plant' && item.kind !== 'lamp') furnitureCells(item).forEach((cell) => cells.add(keyOf(cell))) })
-  config.workers.forEach((worker) => cells.add(keyOf(worker.cell)))
-  return cells
+const makeWorkers = (layout: Omit<OfficeLayout, 'workers'>): LayoutWorker[] => {
+  const chairs = layout.objects.filter((object) => object.type === 'chair').sort((a, b) => a.id.localeCompare(b.id))
+  const legacy = readLegacyWorkers()
+  return chairs.slice(0, 10).map((chair, index) => {
+    const old = legacy.find((worker) => worker.id === `worker-${String(index + 1).padStart(2, '0')}`) ?? {}
+    const [skin, hair, shirt] = WORKER_COLORS[index]
+    return { id: `w${String(index + 1).padStart(2, '0')}`, label: old.name ?? `Trabajador ${String(index + 1).padStart(2, '0')}`, description: old.description ?? 'NPC visual sin funciones conectadas a La Biblia.', gx: chair.gx, gy: chair.gy, chairId: chair.id, skin: old.skin ?? skin, hair: old.hair ?? hair, shirt: old.outfit ?? shirt, accent: ['#6DBB79', '#D9A441', '#A66ED4', '#6EA9D9'][index % 4], activity: 'typing' }
+  })
 }
-const isWalkable = (cell: Cell, config: OfficeConfig, allowWorkerId?: string) => {
-  if (cell.col < 0 || cell.row < 0 || cell.col >= config.roomCols || cell.row >= config.roomRows) return false
-  const blocked = occupiedCells(config)
-  if (allowWorkerId) { const worker = config.workers.find((item) => item.id === allowWorkerId); if (worker) blocked.delete(keyOf(worker.cell)) }
-  return !blocked.has(keyOf(cell))
+
+const makeDefaultLayout = (): OfficeLayout => {
+  const base = sanitizeLayout({ ...(defaultLayoutJson as unknown as Omit<OfficeLayout, 'workers'>), workers: [] } as OfficeLayout)
+  base.workers = makeWorkers(base)
+  return base
 }
-const findPath = (start: Cell, goal: Cell, config: OfficeConfig, allowWorkerId?: string) => {
-  if (sameCell(start, goal)) return []
-  const directions = [{ col: 1, row: 0 }, { col: -1, row: 0 }, { col: 0, row: 1 }, { col: 0, row: -1 }, { col: 1, row: 1 }, { col: -1, row: -1 }, { col: 1, row: -1 }, { col: -1, row: 1 }]
-  const heuristic = (cell: Cell) => Math.max(Math.abs(cell.col - goal.col), Math.abs(cell.row - goal.row))
-  const open = [start]
-  const came = new Map<string, Cell | null>([[keyOf(start), null]])
-  const scores = new Map<string, number>([[keyOf(start), 0]])
+
+const loadLayout = (): OfficeLayout => {
+  const fallback = makeDefaultLayout()
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (raw) { const saved = JSON.parse(raw) as OfficeLayout; return sanitizeLayout({ ...fallback, ...saved, grid: { ...fallback.grid, ...saved.grid }, workers: saved.workers?.length ? saved.workers : fallback.workers }) }
+  } catch { return fallback }
+  return fallback
+}
+
+const walkPath = (start: GridPoint, goal: GridPoint, layout: OfficeLayout): GridPoint[] => {
+  const grid = buildWalkGrid(layout, OFFICE_CATALOG)
+  for (const worker of layout.workers) if (grid[worker.gy]?.[worker.gx] !== undefined) grid[worker.gy][worker.gx] = false
+  if (grid[start.gy]?.[start.gx] !== undefined) grid[start.gy][start.gx] = true
+  if (grid[goal.gy]?.[goal.gx] !== undefined) grid[goal.gy][goal.gx] = true
+  const directions = [{ gx: 1, gy: 0 }, { gx: -1, gy: 0 }, { gx: 0, gy: 1 }, { gx: 0, gy: -1 }, { gx: 1, gy: 1 }, { gx: -1, gy: -1 }, { gx: 1, gy: -1 }, { gx: -1, gy: 1 }]
+  const heuristic = (cell: GridPoint) => Math.max(Math.abs(cell.gx - goal.gx), Math.abs(cell.gy - goal.gy))
+  const open = [start]; const came = new Map<string, GridPoint | null>([[keyOf(start), null]]); const scores = new Map<string, number>([[keyOf(start), 0]])
   while (open.length) {
-    open.sort((a, b) => ((scores.get(keyOf(a)) ?? Infinity) + heuristic(a)) - ((scores.get(keyOf(b)) ?? Infinity) + heuristic(b)))
+    open.sort((a, b) => (scores.get(keyOf(a))! + heuristic(a)) - (scores.get(keyOf(b))! + heuristic(b)))
     const current = open.shift()!
-    if (sameCell(current, goal)) { const path: Cell[] = []; let cursor: Cell | null = current; while (cursor && !sameCell(cursor, start)) { path.unshift(cursor); cursor = came.get(keyOf(cursor)) ?? null } return path }
+    if (current.gx === goal.gx && current.gy === goal.gy) { const path: GridPoint[] = []; let cursor: GridPoint | null = current; while (cursor && keyOf(cursor) !== keyOf(start)) { path.unshift(cursor); cursor = came.get(keyOf(cursor)) ?? null } return path }
     for (const direction of directions) {
-      const next = { col: current.col + direction.col, row: current.row + direction.row }
-      if (!isWalkable(next, config, allowWorkerId)) continue
-      if (direction.col && direction.row && (!isWalkable({ col: current.col + direction.col, row: current.row }, config, allowWorkerId) || !isWalkable({ col: current.col, row: current.row + direction.row }, config, allowWorkerId))) continue
-      const nextKey = keyOf(next)
-      const nextScore = (scores.get(keyOf(current)) ?? Infinity) + (direction.col && direction.row ? 1.4 : 1)
-      if (nextScore >= (scores.get(nextKey) ?? Infinity)) continue
-      came.set(nextKey, current); scores.set(nextKey, nextScore)
-      if (!open.some((cell) => sameCell(cell, next))) open.push(next)
+      const next = { gx: current.gx + direction.gx, gy: current.gy + direction.gy }
+      if (next.gx < 0 || next.gy < 0 || next.gx >= layout.grid.w || next.gy >= layout.grid.h || !grid[next.gy]?.[next.gx]) continue
+      if (direction.gx && direction.gy && (!grid[current.gy]?.[current.gx + direction.gx] || !grid[current.gy + direction.gx]?.[current.gx])) continue
+      const nextScore = (scores.get(keyOf(current)) ?? Infinity) + (direction.gx && direction.gy ? 1.4 : 1)
+      if (nextScore >= (scores.get(keyOf(next)) ?? Infinity)) continue
+      came.set(keyOf(next), current); scores.set(keyOf(next), nextScore); if (!open.some((item) => keyOf(item) === keyOf(next))) open.push(next)
     }
   }
   return []
 }
 
 export default function OfficeView({ onOpenJournal }: OfficeViewProps) {
-  const [config, setConfig] = useState<OfficeConfig>(() => readConfig())
-  const [playerCell, setPlayerCell] = useState<Cell>(() => readConfig().player)
-  const [path, setPath] = useState<Cell[]>([])
+  const [layout, setLayout] = useState<OfficeLayout>(() => loadLayout())
   const [editing, setEditing] = useState(false)
-  const [entering, setEntering] = useState(true)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null)
-  const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
-  const [profileOpen, setProfileOpen] = useState(false)
+  const [toolType, setToolType] = useState<ToolType | null>(null)
+  const [previewCell, setPreviewCell] = useState<GridPoint | null>(null)
+  const [profileWorkerId, setProfileWorkerId] = useState<string | null>(null)
+  const [path, setPath] = useState<GridPoint[]>([])
+  const [frame, setFrame] = useState(0)
   const [status, setStatus] = useState('Habitación lista')
-  const [direction, setDirection] = useState<'left' | 'right'>('right')
-  const [spriteFrame, setSpriteFrame] = useState(0)
-  const [previewCell, setPreviewCell] = useState<Cell | null>(null)
-  const configRef = useRef(config)
-  const playerRef = useRef(playerCell)
+  const [entering, setEntering] = useState(true)
+  const [viewportTick, setViewportTick] = useState(0)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const offscreenRef = useRef<HTMLCanvasElement | null>(null)
+  const layoutRef = useRef(layout)
   const pathRef = useRef(path)
-  const floorRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<DragState | null>(null)
-  const pendingWorkerRef = useRef<string | null>(null)
-  const snapshotRef = useRef<OfficeConfig | null>(null)
-  const selectedWorker = config.workers.find((worker) => worker.id === selectedWorkerId) ?? null
-  const selectedFurniture = config.furniture.find((item) => item.id === selectedFurnitureId) ?? null
-  const tiles = useMemo(() => Array.from({ length: config.roomCols * config.roomRows }, (_, index) => ({ col: index % config.roomCols, row: Math.floor(index / config.roomCols) })), [config.roomCols, config.roomRows])
-  const nearest = useMemo(() => config.workers.reduce<{ worker: Worker | null; distance: number }>((best, worker) => { const next = distance(playerCell, worker.cell); return next < best.distance ? { worker, distance: next } : best }, { worker: null, distance: Infinity }), [config.workers, playerCell])
+  const historyRef = useRef<OfficeLayout[]>([])
+  const futureRef = useRef<OfficeLayout[]>([])
+  const selectedWorker = layout.workers.find((worker) => worker.id === selectedWorkerId) ?? null
+  const profileWorker = layout.workers.find((worker) => worker.id === profileWorkerId) ?? null
+  const selectedObject = layout.objects.find((object) => object.id === selectedId) ?? null
 
-  useEffect(() => { configRef.current = config }, [config])
-  useEffect(() => { playerRef.current = playerCell }, [playerCell])
+  useEffect(() => { layoutRef.current = layout }, [layout])
   useEffect(() => { pathRef.current = path }, [path])
-  useEffect(() => { const timer = window.setTimeout(() => setEntering(false), 500); return () => window.clearTimeout(timer) }, [])
-  useEffect(() => { const timer = window.setInterval(() => setSpriteFrame((frame) => frame + 1), 360); return () => window.clearInterval(timer) }, [])
+  useEffect(() => { const canvas = document.createElement('canvas'); canvas.width = LOGICAL_WIDTH; canvas.height = LOGICAL_HEIGHT; offscreenRef.current = canvas; setEntering(false); return () => { offscreenRef.current = null } }, [])
+  useEffect(() => { const resize = () => setViewportTick((tick) => tick + 1); window.addEventListener('resize', resize); resize(); return () => window.removeEventListener('resize', resize) }, [])
+  useEffect(() => { const timer = window.setInterval(() => setFrame((value) => value + 1), 300); return () => window.clearInterval(timer) }, [])
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (editing || !pathRef.current.length) return
-      const [next, ...remaining] = pathRef.current
-      const previous = playerRef.current
-      pathRef.current = remaining; setPath(remaining); playerRef.current = next; setPlayerCell(next)
-      if (next.col < previous.col) setDirection('left'); if (next.col > previous.col) setDirection('right')
-      const pendingId = pendingWorkerRef.current; const worker = pendingId ? configRef.current.workers.find((item) => item.id === pendingId) : null
-      if (worker && distance(next, worker.cell) <= 1) { pendingWorkerRef.current = null; setSelectedWorkerId(worker.id); setProfileOpen(true); setStatus(`${worker.name} esta listo para interactuar`) }
-    }, 170)
+    const timer = window.setInterval(() => { if (!pathRef.current.length || editing) return; const [next, ...rest] = pathRef.current; pathRef.current = rest; setPath(rest); setLayout((current) => ({ ...current, player: { ...current.player, spawn: [next.gx, next.gy] } })) }, 170)
     return () => window.clearInterval(timer)
   }, [editing])
   useEffect(() => {
-    const moves: Record<string, Cell> = { w: { col: 0, row: -1 }, arrowup: { col: 0, row: -1 }, s: { col: 0, row: 1 }, arrowdown: { col: 0, row: 1 }, a: { col: -1, row: 0 }, arrowleft: { col: -1, row: 0 }, d: { col: 1, row: 0 }, arrowright: { col: 1, row: 0 } }
-    const onKey = (event: KeyboardEvent) => {
-      const move = moves[event.key.toLowerCase()]
-      if (move && !editing) { event.preventDefault(); const from = pathRef.current.at(-1) ?? playerRef.current; const target = { col: from.col + move.col, row: from.row + move.row }; const next = findPath(playerRef.current, target, configRef.current); if (next.length) { pathRef.current = next; setPath(next); if (move.col < 0) setDirection('left'); if (move.col > 0) setDirection('right') } }
-      if (event.key.toLowerCase() === 'e' && !editing && nearest.worker && nearest.distance <= 2) { setSelectedWorkerId(nearest.worker.id); setProfileOpen(true) }
-      if (event.key === 'Escape') setProfileOpen(false)
-    }
-    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
-  }, [editing, nearest])
+    const canvas = canvasRef.current; const offscreen = offscreenRef.current; if (!canvas || !offscreen) return
+    const offCtx = offscreen.getContext('2d'); const ctx = canvas.getContext('2d'); if (!offCtx || !ctx) return
+    drawScene(offCtx, layout, { editing, selectedId, selectedWorkerId, previewCell, frame, playerPath: path })
+    const rect = canvas.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; canvas.width = Math.max(1, Math.floor(rect.width * dpr)); canvas.height = Math.max(1, Math.floor(rect.height * dpr)); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.imageSmoothingEnabled = false
+    const scale = Math.min(rect.width / LOGICAL_WIDTH, rect.height / LOGICAL_HEIGHT); const x = (rect.width - LOGICAL_WIDTH * scale) / 2; const y = (rect.height - LOGICAL_HEIGHT * scale) / 2; ctx.clearRect(0, 0, rect.width, rect.height); ctx.drawImage(offscreen, x, y, LOGICAL_WIDTH * scale, LOGICAL_HEIGHT * scale)
+  }, [layout, editing, selectedId, selectedWorkerId, previewCell, frame, path, viewportTick])
+  useEffect(() => { if (!editing) return; const timer = window.setTimeout(() => window.localStorage.setItem(STORAGE_KEY, JSON.stringify(layoutRef.current)), 300); return () => window.clearTimeout(timer) }, [layout, editing])
 
-  const saveConfig = (next: OfficeConfig, message: string) => { setConfig(next); configRef.current = next; window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); setStatus(message) }
-  const startEditing = () => { snapshotRef.current = JSON.parse(JSON.stringify(config)) as OfficeConfig; setEditing(true); setProfileOpen(false); setStatus('Editor activo') }
-  const cancelEditing = () => { if (snapshotRef.current) { setConfig(snapshotRef.current); configRef.current = snapshotRef.current; setPlayerCell(snapshotRef.current.player); playerRef.current = snapshotRef.current.player }; snapshotRef.current = null; setEditing(false); setPreviewCell(null); setStatus('Cambios cancelados') }
-  const saveEditing = () => { saveConfig({ ...config, player: playerRef.current }, 'Cambios guardados'); snapshotRef.current = null; setEditing(false); setPreviewCell(null) }
-  const updateWorker = (workerId: string, patch: Partial<Worker>) => setConfig((previous) => ({ ...previous, workers: previous.workers.map((worker) => worker.id === workerId ? { ...worker, ...patch } : worker) }))
-  const updateFurniture = (furnitureId: string, patch: Partial<Furniture>) => setConfig((previous) => ({ ...previous, furniture: previous.furniture.map((item) => item.id === furnitureId ? { ...item, ...patch } : item) }))
-  const addWorker = () => { const index = config.workers.length + 1; const worker: Worker = { id: makeId('worker'), name: `Trabajador ${String(index).padStart(2, '0')}`, description: 'Nuevo NPC visual.', cell: { col: 6, row: 6 }, skin: SKINS[index % SKINS.length], hair: HAIR[index % HAIR.length], outfit: OUTFITS[index % OUTFITS.length], accent: '#72e1bb', accessory: 'none', activity: 'idle' }; setConfig((previous) => ({ ...previous, workers: [...previous.workers, worker] })); setSelectedWorkerId(worker.id); setStatus('Trabajador añadido') }
-  const removeWorker = () => { if (!selectedWorker || config.workers.length <= 1) return; setConfig((previous) => ({ ...previous, workers: previous.workers.filter((worker) => worker.id !== selectedWorker.id) })); setSelectedWorkerId(null); setStatus('Trabajador eliminado') }
-  const addFurniture = (kind: FurnitureKind) => { const labels: Record<FurnitureKind, string> = { desk: 'Escritorio', chair: 'Silla', boardroom: 'Mesa de reuniones', lounge: 'Sofa', plant: 'Planta', screen: 'Pantalla', server: 'Servidor', lamp: 'Lampara', bookcase: 'Biblioteca', reception: 'Recepcion' }; const item: Furniture = { id: makeId('furniture'), kind, label: labels[kind], cell: { col: 6, row: 5 }, w: kind === 'boardroom' ? 3 : kind === 'bookcase' ? 1 : kind === 'plant' || kind === 'chair' || kind === 'lamp' ? 1 : 2, h: kind === 'bookcase' ? 2 : 1, rotation: 0, color: kind === 'plant' ? '#3fc27f' : '#b87332' }; setConfig((previous) => ({ ...previous, furniture: [...previous.furniture, item] })); setSelectedFurnitureId(item.id); setStatus(`${labels[kind]} añadido`) }
-  const removeFurniture = () => { if (!selectedFurniture) return; setConfig((previous) => ({ ...previous, furniture: previous.furniture.filter((item) => item.id !== selectedFurniture.id) })); setSelectedFurnitureId(null); setStatus('Mueble retirado') }
+  const applyLayout = (next: OfficeLayout, record = true) => { if (record) { historyRef.current = [...historyRef.current.slice(-29), cloneLayout(layoutRef.current)]; futureRef.current = [] } const safe = sanitizeLayout(next); layoutRef.current = safe; setLayout(safe) }
+  const resetLayout = () => { const next = makeDefaultLayout(); applyLayout(next); setSelectedId(null); setSelectedWorkerId(null); setStatus('Diseño predeterminado restaurado') }
+  const saveLayout = () => { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(layoutRef.current)); setStatus('Cambios guardados') }
+  const beginEdit = () => { setEditing(true); setProfileWorkerId(null); setStatus('Editor activo') }
+  const exitEdit = () => { setEditing(false); setToolType(null); setPreviewCell(null); setSelectedId(null); setSelectedWorkerId(null); setStatus('Editor cerrado') }
+  const undo = () => { const previous = historyRef.current.pop(); if (!previous) return; futureRef.current.push(cloneLayout(layoutRef.current)); applyLayout(previous, false); setStatus('Deshacer') }
+  const redo = () => { const next = futureRef.current.pop(); if (!next) return; historyRef.current.push(cloneLayout(layoutRef.current)); applyLayout(next, false); setStatus('Rehacer') }
+  const rotateSelected = () => { if (!selectedObject) return; applyLayout({ ...layoutRef.current, objects: layoutRef.current.objects.map((object) => object.id === selectedObject.id ? { ...object, rotation: (object.rotation + 90) % 360 } : object) }); setStatus('Objeto girado') }
+  const duplicateSelected = () => { if (!selectedObject) return; const copy: LayoutObject = { ...selectedObject, id: `${selectedObject.id}-copy-${Date.now()}`, gx: selectedObject.gx + 1, gy: selectedObject.gy + 1 }; if (!canPlace({ ...layoutRef.current, objects: layoutRef.current.objects }, OFFICE_CATALOG, copy)) { setStatus('No hay espacio para duplicar'); return }; applyLayout({ ...layoutRef.current, objects: [...layoutRef.current.objects, copy] }); setSelectedId(copy.id); setStatus('Objeto duplicado') }
+  const deleteSelected = () => { if (!selectedId) return; applyLayout({ ...layoutRef.current, objects: layoutRef.current.objects.filter((object) => object.id !== selectedId) }); setSelectedId(null); setStatus('Objeto eliminado') }
+  const updateWorker = (id: string, patch: Partial<LayoutWorker>) => applyLayout({ ...layoutRef.current, workers: layoutRef.current.workers.map((worker) => worker.id === id ? { ...worker, ...patch } : worker) })
+  const updateObject = (id: string, patch: Partial<LayoutObject>) => applyLayout({ ...layoutRef.current, objects: layoutRef.current.objects.map((object) => object.id === id ? { ...object, ...patch } : object) })
 
-  const positionStyle = (cell: Cell, offset = 0): CSSProperties => ({ left: `${50 + (cell.col - cell.row) * ISO_X}%`, top: `${ISO_TOP + (cell.col + cell.row) * ISO_Y}%`, zIndex: 30 + cell.col + cell.row + offset })
-  const furnitureStyle = (item: Furniture): CSSProperties => ({ ...positionStyle(item.cell, item.h), width: `${Math.max(5, item.w * 4)}%`, height: `${Math.max(6, item.h * 5)}%`, transform: `translate(-50%, -68%) rotate(${item.rotation}deg)` })
-  const workerStyle = (worker: Worker): CSSProperties => ({ ...positionStyle(worker.cell, 3), '--worker-accent': worker.accent } as CSSProperties)
-  const cellFromPointer = (event: { clientX: number; clientY: number }) => { const rect = floorRef.current!.getBoundingClientRect(); const x = ((event.clientX - rect.left) / rect.width) * 100; const y = ((event.clientY - rect.top) / rect.height) * 100; const diff = (x - 50) / ISO_X; const sum = (y - ISO_TOP) / ISO_Y; return { col: clamp(Math.round((sum + diff) / 2), 0, config.roomCols - 1), row: clamp(Math.round((sum - diff) / 2), 0, config.roomRows - 1) } }
-  const beginDrag = (type: DragState['type'], itemId: string, event: ReactPointerEvent<HTMLElement>) => { if (!editing || !floorRef.current) return; event.stopPropagation(); const cell = cellFromPointer(event); const item = type === 'worker' ? config.workers.find((worker) => worker.id === itemId) : config.furniture.find((furniture) => furniture.id === itemId); if (!item) return; setSelectedWorkerId(type === 'worker' ? itemId : null); setSelectedFurnitureId(type === 'furniture' ? itemId : null); dragRef.current = { type, id: itemId, offsetCol: item.cell.col - cell.col, offsetRow: item.cell.row - cell.row }; event.currentTarget.setPointerCapture?.(event.pointerId) }
-  const dragMove = (event: ReactPointerEvent<HTMLDivElement>) => { const drag = dragRef.current; if (!drag || !floorRef.current) return; const point = cellFromPointer(event); setPreviewCell(point); const cell = { col: clamp(point.col + drag.offsetCol, 0, config.roomCols - 1), row: clamp(point.row + drag.offsetRow, 0, config.roomRows - 1) }; if (drag.type === 'worker') updateWorker(drag.id, { cell }); else updateFurniture(drag.id, { cell }) }
-  const dragEnd = () => { dragRef.current = null; setPreviewCell(null) }
-  const moveTo = (cell: Cell, workerId?: string) => { if (editing) return; if (!isWalkable(cell, configRef.current)) { setStatus('Esa baldosa esta ocupada'); return }; const next = findPath(playerRef.current, cell, configRef.current, workerId); if (!next.length) { setStatus('No hay camino libre'); return }; pendingWorkerRef.current = workerId ?? null; pathRef.current = next; setPath(next); setStatus(workerId ? 'Caminando hacia el trabajador' : 'Caminando') }
-  const tileClick = (cell: Cell) => { if (editing) { setStatus(`Baldosa ${cell.col + 1}:${cell.row + 1}`); return }; moveTo(cell); setProfileOpen(false) }
-  const workerClick = (worker: Worker, event: ReactMouseEvent) => { event.stopPropagation(); setSelectedWorkerId(worker.id); if (editing) return; if (distance(playerRef.current, worker.cell) <= 2) { setProfileOpen(true); setStatus(`${worker.name} esta listo`) } else { const destination = [{ col: worker.cell.col - 1, row: worker.cell.row }, { col: worker.cell.col + 1, row: worker.cell.row }, { col: worker.cell.col, row: worker.cell.row - 1 }, { col: worker.cell.col, row: worker.cell.row + 1 }].find((cell) => isWalkable(cell, config, worker.id)); if (destination) moveTo(destination, worker.id); else setStatus('No hay una baldosa libre junto a este trabajador') } }
-  const openJournal = () => { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...configRef.current, player: playerRef.current })); onOpenJournal() }
+  const canvasPoint = (event: { clientX: number; clientY: number }) => { const canvas = canvasRef.current!; const rect = canvas.getBoundingClientRect(); const scale = Math.min(rect.width / LOGICAL_WIDTH, rect.height / LOGICAL_HEIGHT); const x = (event.clientX - rect.left - (rect.width - LOGICAL_WIDTH * scale) / 2) / scale; const y = (event.clientY - rect.top - (rect.height - LOGICAL_HEIGHT * scale) / 2) / scale; const origin = roomOrigin(layout.grid.w, layout.grid.h, LOGICAL_WIDTH, LOGICAL_HEIGHT); const grid = screenToGrid(x, y, origin); return { gx: clamp(Math.floor(grid.gx), 0, layout.grid.w - 1), gy: clamp(Math.floor(grid.gy), 0, layout.grid.h - 1) } }
+  const hitObject = (cell: GridPoint) => [...layout.objects].reverse().find((object) => { const size = footprint(object.type, object.rotation, OFFICE_CATALOG); return cell.gx >= object.gx && cell.gx < object.gx + Math.max(1, size.w) && cell.gy >= object.gy && cell.gy < object.gy + Math.max(1, size.h) })
+  const createAt = (cell: GridPoint) => {
+    if (!toolType) return
+    if (toolType === 'workstation') { const deskId = `desk-${Date.now()}`; const chairId = `chair-${Date.now()}`; const objects: LayoutObject[] = [{ id: deskId, type: 'desk', gx: cell.gx, gy: cell.gy + 1, rotation: 0 }, { id: chairId, type: 'chair', gx: cell.gx, gy: cell.gy, rotation: 180 }, { id: `monitor-${Date.now()}`, type: 'monitor', gx: cell.gx + 1, gy: cell.gy + 1, rotation: 0, mount: deskId }, { id: `keyboard-${Date.now()}`, type: 'keyboard', gx: cell.gx, gy: cell.gy + 1, rotation: 0, mount: deskId }]; if (objects.some((object) => !canPlace({ ...layoutRef.current, objects: [...layoutRef.current.objects, ...objects.filter((item) => item.id !== object.id)] }, OFFICE_CATALOG, object))) { setStatus('No se puede colocar el puesto aquí'); return }; applyLayout({ ...layoutRef.current, objects: [...layoutRef.current.objects, ...objects] }); setToolType(null); setStatus('Puesto de trabajo creado'); return }
+    const object: LayoutObject = { id: `${toolType}-${Date.now()}`, type: toolType, gx: cell.gx, gy: cell.gy, rotation: 0 }; if (!canPlace(layoutRef.current, OFFICE_CATALOG, object)) { setStatus('No se puede colocar aquí'); return }; applyLayout({ ...layoutRef.current, objects: [...layoutRef.current.objects, object] }); setSelectedId(object.id); setToolType(null); setStatus('Objeto creado')
+  }
+  const onCanvasPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => { const cell = canvasPoint(event); if (!editing) { const target = { gx: cell.gx, gy: cell.gy }; const pathTo = walkPath({ gx: layout.player.spawn[0], gy: layout.player.spawn[1] }, target, layout); if (pathTo.length) { pathRef.current = pathTo; setPath(pathTo) }; return }
+    if (toolType) { createAt(cell); return }
+    const worker = layout.workers.find((item) => item.gx === cell.gx && item.gy === cell.gy); const object = hitObject(cell); if (worker) { setSelectedWorkerId(worker.id); setSelectedId(null); dragRef.current = { kind: 'worker', id: worker.id, origin: { gx: worker.gx, gy: worker.gy } } } else if (object) { setSelectedId(object.id); setSelectedWorkerId(null); dragRef.current = { kind: 'object', id: object.id, origin: { gx: object.gx, gy: object.gy } } } else { setSelectedId(null); setSelectedWorkerId(null) } event.currentTarget.setPointerCapture(event.pointerId); setPreviewCell(cell)
+  }
+  const onCanvasPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => { if (!dragRef.current) return; setPreviewCell(canvasPoint(event)) }
+  const onCanvasPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => { const drag = dragRef.current; dragRef.current = null; if (!drag) return; const cell = canvasPoint(event); setPreviewCell(null); if (drag.kind === 'worker') { updateWorker(drag.id, { gx: cell.gx, gy: cell.gy, chairId: layout.objects.find((object) => object.type === 'chair' && object.gx === cell.gx && object.gy === cell.gy)?.id ?? '' }); setStatus('Trabajador recolocado') } else { const object = layout.objects.find((item) => item.id === drag.id); if (!object) return; const candidate = { ...object, gx: cell.gx, gy: cell.gy }; if (!canPlace(layout, OFFICE_CATALOG, candidate, object.id)) { setStatus('Posicion no valida'); return }; updateObject(object.id, { gx: cell.gx, gy: cell.gy }); setStatus('Objeto recolocado') } }
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => { if (!editing) return; if (event.key.toLowerCase() === 'r') rotateSelected(); if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) deleteSelected(); if (event.ctrlKey && event.key.toLowerCase() === 'z') undo(); if (event.ctrlKey && event.key.toLowerCase() === 'y') redo(); if (event.ctrlKey && event.key.toLowerCase() === 'd') duplicateSelected() }
 
-  return <div className={`capital-room ${entering ? 'is-entering' : ''} ${editing ? 'is-editing' : ''}`}>
-    <section className="room-scene" onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
-      <div className={`room-back-wall wall-${config.wallStyle}`}><div className="wall-window-row"><span /><span /><span /><span /></div><WallBookcase className="wall-shelf shelf-one" /><WallBookcase className="wall-shelf shelf-two" /><WallChart /><div className="wall-brand"><small>PRIVATE TRADING OFFICE</small><strong>JESUS ANGUITA<br /><b>CAPITAL</b></strong></div></div><div className="room-side-wall room-side-left"><WallBookcase /></div><div className="room-side-wall room-side-right"><WallBookcase /></div>
-      <div ref={floorRef} className={`room-floor floor-${config.floorStyle}`}>
-        {tiles.map((cell) => <button type="button" key={keyOf(cell)} className={`room-tile ${!isWalkable(cell, config) ? 'is-occupied' : ''} ${previewCell && sameCell(previewCell, cell) ? 'is-preview' : ''}`} style={positionStyle(cell)} onClick={() => tileClick(cell)} aria-label={`Baldosa ${cell.col + 1}, ${cell.row + 1}`} />)}
-        <div className="room-zone-label zone-left">TRADING FLOOR</div><div className="room-zone-label zone-center">ANALYSIS LAB</div><div className="room-zone-label zone-right">DATA & RISK</div>
-        {config.furniture.map((item) => <div key={item.id} className={`room-object room-furniture furniture-${item.kind} ${selectedFurnitureId === item.id ? 'is-selected' : ''}`} style={furnitureStyle(item)} role="button" tabIndex={editing ? 0 : -1} onPointerDown={(event) => beginDrag('furniture', item.id, event)} onClick={(event) => { event.stopPropagation(); if (editing) setSelectedFurnitureId(item.id) }} aria-label={item.label}><FurnitureSprite kind={item.kind} color={item.color} /><small>{item.label}</small></div>)}
-        {config.workers.map((worker) => <button type="button" key={worker.id} className={`room-object room-worker activity-${worker.activity} ${selectedWorkerId === worker.id ? 'is-selected' : ''} ${nearest.worker?.id === worker.id && nearest.distance <= 2 ? 'is-near' : ''}`} style={workerStyle(worker)} onPointerDown={(event) => beginDrag('worker', worker.id, event)} onClick={(event) => workerClick(worker, event)} aria-label={worker.name}><AvatarSprite skin={worker.skin} hair={worker.hair} outfit={worker.outfit} accent={worker.accent} accessory={worker.accessory} activity={worker.activity} frame={spriteFrame} facing={direction} /><span className="worker-name"><b>{worker.name}</b></span></button>)}
-        <div className="room-object room-player" style={positionStyle(playerCell, 5)}><AvatarSprite skin="#e2a883" hair="#1d273b" outfit="#54d1b3" accent="#d9fff3" accessory="none" activity={path.length ? 'walk' : 'idle'} frame={spriteFrame} facing={direction} /><span className="player-name">JESUS</span></div>
-        {nearest.worker && nearest.distance <= 2 && !editing ? <button type="button" className="room-interaction" onClick={() => { setSelectedWorkerId(nearest.worker!.id); setProfileOpen(true) }}><b>E</b> Hablar con <strong>{nearest.worker.name}</strong></button> : null}
-        {profileOpen && selectedWorker && !editing ? <div className="room-profile" onPointerDown={(event) => event.stopPropagation()}><div className="profile-title"><span>FICHA DEL PERSONAJE</span><button type="button" onClick={() => setProfileOpen(false)}>x</button></div><div className="profile-body"><div className="profile-avatar"><AvatarSprite skin={selectedWorker.skin} hair={selectedWorker.hair} outfit={selectedWorker.outfit} accent={selectedWorker.accent} accessory={selectedWorker.accessory} activity={selectedWorker.activity} frame={spriteFrame} /></div><div><h3>{selectedWorker.name}</h3><span>{ACTIVITY_LABELS[selectedWorker.activity]}</span></div><p>{selectedWorker.description}</p><button type="button" onClick={startEditing}>Editar personaje</button></div></div> : null}
-      </div>
-      <nav className="room-menu" aria-label="Menu de la oficina"><div className="menu-title"><span>JAC</span><strong>Menu</strong></div><button type="button" onClick={startEditing}><b>+</b> Editar oficina</button><button type="button" onClick={() => { setSelectedWorkerId(config.workers[0]?.id ?? null); setProfileOpen(true) }}><b>+</b> Personajes</button><button type="button" onClick={() => setStatus('Configuracion de la habitacion')}><b>+</b> Configuracion</button><button type="button" onClick={openJournal}><b>+</b> Volver a La Biblia</button></nav>
-      <div className="room-help">CLICK caminar · WASD mover · E ficha · <span>{status}</span></div>
-      <div className="room-bottom"><div className="director-card"><div className="director-avatar"><AvatarSprite skin="#e2a883" hair="#1d273b" outfit="#54d1b3" accent="#d9fff3" accessory="none" activity="idle" frame={spriteFrame} /></div><div><strong>Jesus</strong><small>CEO · DIRECTOR</small></div></div><div className="quick-actions"><button type="button" onClick={() => setStatus('Mensajes de la oficina')}>...</button><button type="button" onClick={() => { setSelectedWorkerId(config.workers[0]?.id ?? null); setProfileOpen(true) }}>NPC</button><button type="button" onClick={() => setStatus('Logros de JAC')}>LOG</button><button type="button" onClick={startEditing}>EDIT</button></div><button type="button" className="module-button" onClick={openJournal}>Acceso a modulos</button></div>
-      {editing ? <div className="mobile-edit-mask" /> : null}
+  return <div className={`capital-room ${entering ? 'is-entering' : ''}`} onKeyDown={onKeyDown} tabIndex={-1}>
+    <section className="room-scene"><canvas ref={canvasRef} className="office-canvas" onPointerDown={onCanvasPointerDown} onPointerMove={onCanvasPointerMove} onPointerUp={onCanvasPointerUp} onPointerCancel={() => { dragRef.current = null; setPreviewCell(null) }} aria-label="Habitación isométrica de Jesús Anguita Capital" />
+      <nav className="room-menu"><div className="menu-title"><span>JAC</span><strong>Menú</strong></div><button type="button" onClick={beginEdit}><b>+</b> Editar oficina</button><button type="button" onClick={() => setProfileWorkerId(layout.workers[0]?.id ?? null)}><b>+</b> Personajes</button><button type="button" onClick={() => setStatus('Configuración de la habitación')}><b>+</b> Configuración</button><button type="button" onClick={onOpenJournal}><b>+</b> Volver a La Biblia</button></nav>
+      <div className="room-help">CLICK caminar · WASD mover · E ficha · <span>{status}</span></div><div className="room-bottom"><div className="director-card"><div><strong>JESÚS</strong><small>CEO · DIRECTOR</small></div></div><div className="quick-actions"><button type="button" onClick={() => setStatus('Mensajes de la oficina')}>...</button><button type="button" onClick={() => setProfileWorkerId(layout.workers[0]?.id ?? null)}>NPC</button><button type="button" onClick={() => setStatus('Logros de JAC')}>LOG</button><button type="button" onClick={beginEdit}>EDIT</button></div><button type="button" className="module-button" onClick={onOpenJournal}>Acceso a módulos</button></div>
+      {profileWorker ? <div className="room-profile"><div className="profile-title"><span>{profileWorker.label}</span><button type="button" onClick={() => setProfileWorkerId(null)}>x</button></div><p>{profileWorker.description}</p><small>{ACTIVITY_LABELS[profileWorker.activity]}</small></div> : null}
     </section>
-    {editing ? <aside className="room-editor"><div className="editor-head"><div><small>CONTROL DEL DIRECTOR</small><h2>Editar oficina</h2></div><button type="button" onClick={cancelEditing}>x</button></div><div className="editor-save"><span>Modo edicion activo</span><div><button type="button" onClick={cancelEditing}>Cancelar</button><button type="button" onClick={saveEditing}>Guardar cambios</button></div></div>{selectedWorker ? <section className="editor-section"><h3>Personaje seleccionado</h3><div className="editor-avatar-row"><div className="editor-avatar"><AvatarSprite skin={selectedWorker.skin} hair={selectedWorker.hair} outfit={selectedWorker.outfit} accent={selectedWorker.accent} accessory={selectedWorker.accessory} activity={selectedWorker.activity} frame={spriteFrame} /></div><strong>{selectedWorker.name}</strong></div><div className="editor-grid"><label>Nombre<input value={selectedWorker.name} onChange={(event) => updateWorker(selectedWorker.id, { name: event.target.value })} /></label><label>Actividad<select value={selectedWorker.activity} onChange={(event) => updateWorker(selectedWorker.id, { activity: event.target.value as Activity })}>{ACTIVITIES.map((value) => <option value={value} key={value}>{ACTIVITY_LABELS[value]}</option>)}</select></label><label className="wide">Descripcion<textarea rows={2} value={selectedWorker.description} onChange={(event) => updateWorker(selectedWorker.id, { description: event.target.value })} /></label><label>Pelo<select value={selectedWorker.hair} onChange={(event) => updateWorker(selectedWorker.id, { hair: event.target.value })}>{HAIR.map((value) => <option value={value} key={value}>{value}</option>)}</select></label><label>Ropa<select value={selectedWorker.outfit} onChange={(event) => updateWorker(selectedWorker.id, { outfit: event.target.value })}>{OUTFITS.map((value) => <option value={value} key={value}>{value}</option>)}</select></label><label>Accesorio<select value={selectedWorker.accessory} onChange={(event) => updateWorker(selectedWorker.id, { accessory: event.target.value as AvatarAccessory })}><option value="none">Ninguno</option><option value="headset">Auriculares</option><option value="cap">Gorra</option><option value="glasses">Gafas</option></select></label><label>Color<input type="color" value={selectedWorker.accent} onChange={(event) => updateWorker(selectedWorker.id, { accent: event.target.value })} /></label></div><div className="editor-actions"><button type="button" onClick={addWorker}>+ Trabajador</button><button type="button" className="danger" onClick={removeWorker}>Eliminar</button></div></section> : <section className="editor-section"><h3>Selecciona un personaje</h3><p>Haz clic en un avatar para editarlo y arrastralo sobre el suelo.</p></section>}<section className="editor-section"><h3>Catalogo de muebles</h3><div className="catalog-grid">{(['desk', 'chair', 'screen', 'lounge', 'plant', 'boardroom', 'lamp', 'bookcase', 'server'] as FurnitureKind[]).map((kind) => <button type="button" key={kind} onClick={() => addFurniture(kind)}><FurnitureSprite kind={kind} color="#b87332" /><small>{kind}</small></button>)}</div></section>{selectedFurniture ? <section className="editor-section"><h3>Mueble seleccionado</h3><div className="editor-grid"><label className="wide">Nombre<input value={selectedFurniture.label} onChange={(event) => updateFurniture(selectedFurniture.id, { label: event.target.value })} /></label><label>Giro<input type="number" value={selectedFurniture.rotation} onChange={(event) => updateFurniture(selectedFurniture.id, { rotation: Number(event.target.value) || 0 })} /></label><label>Color<input type="color" value={selectedFurniture.color} onChange={(event) => updateFurniture(selectedFurniture.id, { color: event.target.value })} /></label></div><button type="button" className="danger wide-button" onClick={removeFurniture}>Retirar mueble</button></section> : null}<section className="editor-section"><h3>Habitacion</h3><div className="editor-grid"><label>Suelo<select value={config.floorStyle} onChange={(event) => setConfig((previous) => ({ ...previous, floorStyle: event.target.value as OfficeConfig['floorStyle'] }))}><option value="oak">Madera miel</option><option value="sand">Arena clara</option><option value="blue">Azul noche</option></select></label><label>Pared<select value={config.wallStyle} onChange={(event) => setConfig((previous) => ({ ...previous, wallStyle: event.target.value as OfficeConfig['wallStyle'] }))}><option value="midnight">Azul oscuro</option><option value="navy">Azul oficina</option><option value="plum">Ciruela</option></select></label></div><p>El editor usa la cuadrícula isometrica, mantiene colisiones y guarda los cambios al pulsar Guardar cambios.</p></section></aside> : null}
+    {editing ? <aside className="room-editor"><div className="editor-head"><div><small>CONTROL DEL DIRECTOR</small><h2>Editar oficina</h2></div><button type="button" onClick={() => { saveLayout(); setEditing(false) }}>x</button></div><div className="editor-toolbar"><button type="button" onClick={undo}>Deshacer</button><button type="button" onClick={redo}>Rehacer</button><button type="button" onClick={rotateSelected}>Rotar</button><button type="button" onClick={duplicateSelected}>Duplicar</button><button type="button" className="danger" onClick={deleteSelected}>Borrar</button></div><div className="editor-save"><button type="button" onClick={resetLayout}>Restablecer diseño</button><button type="button" onClick={saveLayout}>Guardar cambios</button><button type="button" onClick={exitEdit}>Salir</button></div><section className="editor-section"><h3>Catálogo</h3><div className="catalog-grid">{(['workstation', 'plant', 'bookshelf', 'sofa', 'coffee_table', 'water_cooler', 'lamp', 'screen'] as ToolType[]).map((type) => <button type="button" key={type} className={toolType === type ? 'active' : ''} onClick={() => setToolType(type)}><span>{type === 'workstation' ? 'PUESTO' : type.toUpperCase()}</span></button>)}</div><p>{toolType ? `Seleccionado: ${toolType}. Haz clic en una baldosa.` : 'Elige un tipo y haz clic en el suelo.'}</p></section>{selectedObject ? <section className="editor-section"><h3>Objeto seleccionado</h3><label>Etiqueta<input value={selectedObject.label ?? selectedObject.type} onChange={(event) => updateObject(selectedObject.id, { label: event.target.value })} /></label><p>{selectedObject.type} · {selectedObject.gx},{selectedObject.gy}</p></section> : null}{selectedWorker ? <section className="editor-section"><h3>Trabajador seleccionado</h3><label>Nombre<input value={selectedWorker.label} onChange={(event) => updateWorker(selectedWorker.id, { label: event.target.value })} /></label><label>Descripción<textarea value={selectedWorker.description} onChange={(event) => updateWorker(selectedWorker.id, { description: event.target.value })} /></label></section> : null}<section className="editor-section"><h3>Habitación</h3><div className="room-size"><label>W<input type="number" min="10" max="30" value={layout.grid.w} onChange={(event) => applyLayout({ ...layout, grid: { ...layout.grid, w: clamp(Number(event.target.value) || 10, 10, 30) } })} /></label><label>H<input type="number" min="10" max="30" value={layout.grid.h} onChange={(event) => applyLayout({ ...layout, grid: { ...layout.grid, h: clamp(Number(event.target.value) || 10, 10, 30) } })} /></label></div><p>El suelo usa una sola cuadrícula 2:1, con colisiones y guardado persistente.</p></section></aside> : null}
   </div>
 }
