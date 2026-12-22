@@ -258,6 +258,46 @@ async function extractOperationFromImage(imagePath) {
   throw new Error(`No se pudo extraer la operación desde la imagen. ${errors.join(' | ')}`)
 }
 
+async function chatWithWorker({ worker, messages } = {}) {
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) {
+    throw new Error('Falta OPENAI_API_KEY. Configura la clave para activar el chat IA.')
+  }
+
+  const safeWorker = worker && typeof worker === 'object' ? worker : {}
+  const safeMessages = Array.isArray(messages)
+    ? messages.filter((message) => message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string').slice(-24)
+    : []
+  const specialty = safeWorker.specialty || 'asistencia general'
+  const instructions = safeWorker.aiInstructions || `Actúa como especialista en ${specialty}. Sé práctico, claro y reconoce los límites de la información disponible.`
+  const systemPrompt = `Eres ${safeWorker.label || 'un trabajador'} de Jesús Anguita Capital. Tu especialidad es: ${specialty}. Descripción del puesto: ${safeWorker.description || 'sin descripción'}. Instrucciones específicas del director: ${instructions}. Responde en español, de forma útil y concreta. No inventes datos, no afirmes que has ejecutado operaciones y separa hechos, hipótesis y riesgos. Si la conversación trata de trading o finanzas, ofrece análisis educativo y gestión del riesgo, no promesas de rentabilidad ni asesoramiento personalizado.`
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini',
+      temperature: 0.35,
+      max_tokens: 700,
+      messages: [{ role: 'system', content: systemPrompt }, ...safeMessages],
+    }),
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`La IA devolvió ${response.status}: ${errorText}`)
+  }
+
+  const payload = await response.json()
+  const reply = payload?.choices?.[0]?.message?.content
+  if (typeof reply !== 'string' || !reply.trim()) {
+    throw new Error('La IA no devolvió una respuesta interpretable.')
+  }
+  return reply.trim()
+}
+
 function createWindow() {
   const mainWindow = new BrowserWindow({
     width: 1200,
@@ -273,7 +313,6 @@ function createWindow() {
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
-    mainWindow.webContents.openDevTools({ mode: 'detach' })
   } else {
     mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'))
   }
@@ -350,3 +389,5 @@ ipcMain.handle('ai/extract-operation-from-image', async (_, { imagePath }) => {
   }
   return extractOperationFromImage(imagePath)
 })
+
+ipcMain.handle('ai/chat-with-worker', async (_, payload) => chatWithWorker(payload))

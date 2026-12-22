@@ -62,13 +62,24 @@ export function canPlace(layout: { grid: { w: number; h: number }; objects: Arra
   })
 }
 
-export function buildWalkGrid(layout: { grid: { w: number; h: number }; objects: Array<{ type: string; gx: number; gy: number; rotation?: number }> }, catalog: Record<string, { w: number; h: number; mounted?: boolean; decal?: boolean; walkable?: boolean }>) {
+export function buildWalkGrid(layout: { grid: { w: number; h: number }; objects: Array<{ type: string; gx: number; gy: number; rotation?: number }>; zones?: Array<{ gx: number; gy: number; w?: number; h?: number }> }, catalog: Record<string, { w: number; h: number; mounted?: boolean; decal?: boolean; walkable?: boolean }>) {
   const grid = Array.from({ length: layout.grid.h }, () => Array(layout.grid.w).fill(true))
   for (const object of layout.objects) {
     const definition = catalog[object.type]
     if (!definition || definition.mounted || definition.decal || definition.walkable) continue
     const size = footprint(object.type, object.rotation ?? 0, catalog)
     for (let gy = object.gy; gy < object.gy + size.h; gy += 1) for (let gx = object.gx; gx < object.gx + size.w; gx += 1) if (grid[gy]?.[gx] !== undefined) grid[gy][gx] = false
+  }
+  const zones = Array.isArray(layout.zones) ? layout.zones : []
+  for (const zone of zones) {
+    const width = Math.max(3, Math.round(Number(zone.w) || 4))
+    const height = Math.max(3, Math.round(Number(zone.h) || 3))
+    const doorX = zone.gx + Math.floor(width / 2)
+    const doorY = zone.gy + height - 1
+    for (let gy = zone.gy; gy < zone.gy + height; gy += 1) for (let gx = zone.gx; gx < zone.gx + width; gx += 1) {
+      const boundary = gx === zone.gx || gx === zone.gx + width - 1 || gy === zone.gy || gy === zone.gy + height - 1
+      if (boundary && !(gx === doorX && gy === doorY) && grid[gy]?.[gx] !== undefined) grid[gy][gx] = false
+    }
   }
   return grid
 }

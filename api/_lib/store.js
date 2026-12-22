@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 
 const USER_PROFILE_PREFIX = 'users/profiles'
 const USER_APP_DATA_PREFIX = 'users/app-data'
+const USER_OFFICE_LAYOUT_PREFIX = 'users/office-layouts'
 
 export const normalizeEmail = (value = '') => value.trim().toLowerCase()
 
@@ -13,6 +14,7 @@ export const createUserId = (email) => createHash('sha256')
 
 export const createUserProfilePath = (userId) => `${USER_PROFILE_PREFIX}/${userId}.json`
 export const createUserAppDataPath = (userId) => `${USER_APP_DATA_PREFIX}/${userId}.json`
+export const createUserOfficeLayoutPath = (userId) => `${USER_OFFICE_LAYOUT_PREFIX}/${userId}.json`
 
 const streamToText = async (stream) => {
   if (!stream) return ''
@@ -67,3 +69,5 @@ export const loadUserRecordById = async (userId) => readJsonBlob(createUserProfi
 export const loadUserAppData = async (userId) => readJsonBlob(createUserAppDataPath(userId))
 export const saveUserRecord = async (userRecord) => writeJsonBlob(createUserProfilePath(userRecord.id), userRecord)
 export const saveUserAppData = async (userId, appData) => writeJsonBlob(createUserAppDataPath(userId), appData)
+export const loadUserOfficeLayout = async (userId) => readJsonBlob(createUserOfficeLayoutPath(userId))
+export const saveUserOfficeLayout = async (userId, layout) => writeJsonBlob(createUserOfficeLayoutPath(userId), layout)

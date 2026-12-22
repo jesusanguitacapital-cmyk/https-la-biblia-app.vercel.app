@@ -9,6 +9,10 @@ declare global {
       copyImage: (payload: { imagePath: string; folder: string | null }) => Promise<{ path: string }>
       selectImage: () => Promise<string | null>
       extractOperationFromImage: (payload: { imagePath: string }) => Promise<Record<string, unknown>>
+      chatWithWorker: (payload: {
+        worker: { id: string; label: string; description: string; moduleId?: string; specialty?: string; aiInstructions?: string }
+        messages: Array<{ role: 'user' | 'assistant'; content: string }>
+      }) => Promise<string>
     }
   }
 }

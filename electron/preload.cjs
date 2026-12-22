@@ -8,4 +8,5 @@ contextBridge.exposeInMainWorld('tradingApp', {
   copyImage: (payload) => ipcRenderer.invoke('storage/copy-image', payload),
   selectImage: () => ipcRenderer.invoke('storage/select-image'),
   extractOperationFromImage: (payload) => ipcRenderer.invoke('ai/extract-operation-from-image', payload),
+  chatWithWorker: (payload) => ipcRenderer.invoke('ai/chat-with-worker', payload),
 })

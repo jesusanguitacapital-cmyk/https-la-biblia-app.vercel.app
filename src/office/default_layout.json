@@ -626,21 +626,33 @@
  "zones": [
   {
    "id": "z1",
-   "label": "TRADING FLOOR",
-   "gx": 2,
-   "gy": 1
+   "label": "DIRECCIÓN",
+   "subtitle": "Sala del director",
+   "color": "#d6a64f",
+   "gx": 1,
+   "gy": 0,
+   "w": 4,
+   "h": 3
   },
   {
    "id": "z2",
-   "label": "DATA & RISK",
-   "gx": 2,
-   "gy": 6
+   "label": "ESTRATEGIAS",
+   "subtitle": "Laboratorio de ideas",
+   "color": "#62b8c5",
+   "gx": 6,
+   "gy": 0,
+   "w": 4,
+   "h": 3
   },
   {
    "id": "z3",
-   "label": "DESCANSO",
-   "gx": 2,
-   "gy": 10
+   "label": "RIESGO & DATOS",
+   "subtitle": "Control y métricas",
+   "color": "#ae75cc",
+   "gx": 11,
+   "gy": 0,
+   "w": 4,
+   "h": 3
   }
  ]
 }

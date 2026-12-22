@@ -137,8 +137,9 @@ export function AuthGate({ children }: AuthGateProps) {
     }
   }, [])
 
-  const user = localUser ?? remoteUser
-  const storageMode = localUser ? 'local' as const : 'online' as const
+  const user = remoteUser ?? localUser
+  const storageMode = remoteUser ? 'online' as const : 'local' as const
+  const canUseLocalMode = typeof window !== 'undefined' && Boolean(window.tradingApp)
 
   const signOut = async () => {
     window.localStorage.removeItem(LOCAL_DEVICE_SESSION_KEY)
@@ -180,7 +181,7 @@ export function AuthGate({ children }: AuthGateProps) {
     user: user as AuthUser,
     storageMode,
     refreshProfile: async () => {
-      if (localUser) return
+      if (storageMode === 'local') return
 
       try {
         const nextRemoteUser = await readRemoteSession()
@@ -241,7 +242,7 @@ export function AuthGate({ children }: AuthGateProps) {
 
   if (user) {
     const displayName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : (user.email ?? 'Usuario')
-    const sessionLabel = localUser ? 'Modo local en este dispositivo' : (user.email ?? 'Cuenta online')
+    const sessionLabel = storageMode === 'local' ? 'Modo local en este dispositivo' : (user.email ?? 'Cuenta online')
 
     return (
       <AuthContext.Provider value={authValue}>
@@ -279,10 +280,12 @@ export function AuthGate({ children }: AuthGateProps) {
           {isSubmitting ? 'Procesando...' : 'Iniciar sesión'}
         </button>
 
-        <button className="button-secondary auth-submit" type="button" onClick={() => void handleLocalDeviceAccess()}>
-          Entrar en este dispositivo
-        </button>
-        <p>Si necesitas seguir usando la app mientras cerramos la recuperación online, puedes entrar en modo local sin perder esta pantalla.</p>
+        {canUseLocalMode ? <>
+          <button className="button-secondary auth-submit" type="button" onClick={() => void handleLocalDeviceAccess()}>
+            Entrar solo en este dispositivo
+          </button>
+          <p>Este acceso es únicamente para la aplicación de escritorio. En la web, usa tu cuenta online para sincronizar la oficina y tus datos entre dispositivos.</p>
+        </> : <p>La versión web utiliza siempre la cuenta online para que la oficina y tus datos estén disponibles desde cualquier dispositivo.</p>}
       </form>
     </div>
   )
