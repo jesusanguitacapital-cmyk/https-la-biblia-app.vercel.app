@@ -178,9 +178,9 @@ const makeDoor = (root: THREE.Group, segment: OfficeLayout['walls']['ne'][number
   root.add(group)
 }
 
-const addGlassPanel = (root: THREE.Group, size: [number, number, number], color: number, position: [number, number, number]) => {
+const addGlassPanel = (root: THREE.Group, size: [number, number, number], color: number, position: [number, number, number], opacity = .68) => {
   const panel = box(size, color, position, false)
-  panel.material = material(color, { transparent: true, opacity: .68, roughness: .32 })
+  panel.material = material(color, { transparent: opacity < .995, opacity, roughness: .32 })
   panel.castShadow = false
   root.add(panel)
   return panel
@@ -201,58 +201,87 @@ const makeInteriorWindow = (root: THREE.Group, position: [number, number, number
 const makeSubOffice = (root: THREE.Group, zone: OfficeZone, layout: OfficeLayout) => {
   const width = Math.max(3, zone.w ?? 4)
   const depth = Math.max(3, zone.h ?? 3)
-  const x0 = zone.gx - layout.grid.w / 2
-  const z0 = zone.gy - layout.grid.h / 2
-  const centerX = x0 + width / 2
-  const centerZ = z0 + depth / 2
-  const frontZ = z0 + depth
+  const rotation = [0, 90, 180, 270].includes(Number(zone.rotation)) ? Number(zone.rotation) : 0
+  const footprintWidth = rotation % 180 ? depth : width
+  const footprintDepth = rotation % 180 ? width : depth
+  const center = worldCell(zone.gx + footprintWidth / 2, zone.gy + footprintDepth / 2, layout)
   const roomColor = new THREE.Color(zone.color ?? '#d6a64f').getHex()
+  const wallColor = new THREE.Color(zone.wallColor ?? zone.color ?? '#d6a64f').getHex()
   const roomDark = new THREE.Color(zone.color ?? '#d6a64f').multiplyScalar(.42).getHex()
   const wallHeight = 1.78
   const doorWidth = 1.05
-  const segmentWidth = (width - doorWidth) / 2
+  const wallOpacity = Math.max(.18, Math.min(1, zone.wallOpacity ?? .84))
+  const doorSide = zone.doorSide ?? 'front'
+  const doorPosition = Math.max(0, Math.min(100, zone.doorPosition ?? 50)) / 100
+  const group = new THREE.Group()
+  group.position.set(center.x, 0, center.z)
+  group.rotation.y = THREE.MathUtils.degToRad(rotation)
+  root.add(group)
 
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(width - .24, depth - .24), new THREE.MeshBasicMaterial({ color: roomColor, transparent: true, opacity: .13, side: THREE.DoubleSide }))
   rug.rotation.x = -Math.PI / 2
-  rug.position.set(centerX, .012, centerZ)
-  root.add(rug)
-  addGlassPanel(root, [width, wallHeight, .1], roomColor, [centerX, wallHeight / 2, z0])
-  addGlassPanel(root, [.1, wallHeight, depth], roomColor, [x0, wallHeight / 2, centerZ])
-  addGlassPanel(root, [.1, wallHeight, depth], roomColor, [x0 + width, wallHeight / 2, centerZ])
-  if (segmentWidth > .2) {
-    addGlassPanel(root, [segmentWidth, wallHeight, .1], roomColor, [x0 + segmentWidth / 2, wallHeight / 2, frontZ])
-    addGlassPanel(root, [segmentWidth, wallHeight, .1], roomColor, [x0 + width - segmentWidth / 2, wallHeight / 2, frontZ])
+  rug.position.set(0, .012, 0)
+  group.add(rug)
+
+  const addWall = (side: 'front' | 'back' | 'left' | 'right') => {
+    const horizontal = side === 'front' || side === 'back'
+    const length = horizontal ? width : depth
+    const wallCoordinate = side === 'front' ? depth / 2 : side === 'back' ? -depth / 2 : side === 'right' ? width / 2 : -width / 2
+    const doorOnThisSide = side === doorSide
+    const doorCenter = -length / 2 + doorWidth / 2 + (length - doorWidth) * doorPosition
+    const addPanel = (start: number, end: number) => {
+      if (end - start <= .05) return
+      const centerPoint = (start + end) / 2
+      addGlassPanel(group, horizontal ? [end - start, wallHeight, .1] : [.1, wallHeight, end - start], wallColor, horizontal ? [centerPoint, wallHeight / 2, wallCoordinate] : [wallCoordinate, wallHeight / 2, centerPoint], wallOpacity)
+    }
+    if (doorOnThisSide) {
+      addPanel(-length / 2, doorCenter - doorWidth / 2)
+      addPanel(doorCenter + doorWidth / 2, length / 2)
+      const doorGroup = new THREE.Group()
+      const horizontalDoor = horizontal
+      const doorPoint: [number, number, number] = horizontalDoor ? [doorCenter, wallHeight / 2 - .02, wallCoordinate] : [wallCoordinate, wallHeight / 2 - .02, doorCenter]
+      const panel = box(horizontalDoor ? [doorWidth - .12, wallHeight - .16, .045] : [.045, wallHeight - .16, doorWidth - .12], 0x7b4b31, doorPoint, false)
+      panel.material = material(0x7b4b31, { transparent: true, opacity: .9, roughness: .55 })
+      doorGroup.add(panel)
+      const postA: [number, number, number] = horizontalDoor ? [doorCenter - doorWidth / 2, wallHeight / 2, wallCoordinate] : [wallCoordinate, wallHeight / 2, doorCenter - doorWidth / 2]
+      const postB: [number, number, number] = horizontalDoor ? [doorCenter + doorWidth / 2, wallHeight / 2, wallCoordinate] : [wallCoordinate, wallHeight / 2, doorCenter + doorWidth / 2]
+      doorGroup.add(box([.08, wallHeight, .08], roomDark, postA, false), box([.08, wallHeight, .08], roomDark, postB, false))
+      const handle: [number, number, number] = horizontalDoor ? [doorCenter - .28, 1.02, wallCoordinate + (side === 'front' ? .08 : -.08)] : [wallCoordinate + (side === 'right' ? .08 : -.08), 1.02, doorCenter - .28]
+      doorGroup.add(box([.05, .06, .05], palette.gold, handle, false))
+      group.add(doorGroup)
+    } else addPanel(-length / 2, length / 2)
   }
-  root.add(box([.08, wallHeight, .08], roomDark, [centerX - doorWidth / 2, wallHeight / 2, frontZ], false), box([.08, wallHeight, .08], roomDark, [centerX + doorWidth / 2, wallHeight / 2, frontZ], false))
-  const door = box([doorWidth - .12, wallHeight - .16, .045], 0x7b4b31, [centerX, wallHeight / 2 - .02, frontZ + .035], false)
-  door.material = material(0x7b4b31, { transparent: true, opacity: .72, roughness: .55 })
-  root.add(door, box([.05, .06, .05], palette.gold, [centerX - .28, 1.02, frontZ + .08], false))
+
+  addWall('front'); addWall('back'); addWall('left'); addWall('right')
   const trim = roomDark
-  root.add(
-    box([width + .16, .12, .14], trim, [centerX, .16, z0], false),
-    box([width + .16, .12, .14], trim, [centerX, .16, frontZ], false),
-    box([.14, wallHeight + .12, .14], trim, [x0, (wallHeight + .12) / 2, z0], false),
-    box([.14, wallHeight + .12, .14], trim, [x0 + width, (wallHeight + .12) / 2, z0], false),
-    box([.14, wallHeight + .12, .14], trim, [x0, (wallHeight + .12) / 2, frontZ], false),
-    box([.14, wallHeight + .12, .14], trim, [x0 + width, (wallHeight + .12) / 2, frontZ], false),
-    box([width + .16, .12, .14], trim, [centerX, wallHeight + .08, z0], false),
-    box([width + .16, .12, .14], trim, [centerX, wallHeight + .08, frontZ], false),
+  group.add(
+    box([width + .16, .12, .14], trim, [0, .16, -depth / 2], false),
+    box([width + .16, .12, .14], trim, [0, .16, depth / 2], false),
+    box([.14, wallHeight + .12, .14], trim, [-width / 2, (wallHeight + .12) / 2, -depth / 2], false),
+    box([.14, wallHeight + .12, .14], trim, [width / 2, (wallHeight + .12) / 2, -depth / 2], false),
+    box([.14, wallHeight + .12, .14], trim, [-width / 2, (wallHeight + .12) / 2, depth / 2], false),
+    box([.14, wallHeight + .12, .14], trim, [width / 2, (wallHeight + .12) / 2, depth / 2], false),
+    box([width + .16, .12, .14], trim, [0, wallHeight + .08, -depth / 2], false),
+    box([width + .16, .12, .14], trim, [0, wallHeight + .08, depth / 2], false),
   )
-  makeInteriorWindow(root, [centerX - width * .22, 1.35, z0 - .055])
-  makeInteriorWindow(root, [centerX + width * .22, 1.35, z0 - .055])
+  if (zone.showWindows) {
+    makeInteriorWindow(group, [-width * .22, 1.35, -depth / 2 - .055])
+    makeInteriorWindow(group, [width * .22, 1.35, -depth / 2 - .055])
+  }
 
   for (let step = 0; step < 3; step += 1) {
-    root.add(box([1.24 - step * .08, .12 + step * .05, .26], roomColor, [centerX, .06 + step * .05, frontZ + .18 + step * .22], false))
+    group.add(box([1.24 - step * .08, .12 + step * .05, .26], roomColor, [0, .06 + step * .05, depth / 2 + .18 + step * .22], false))
   }
 
-  const deskZ = z0 + .98
-  root.add(box([1.52, .14, .68], palette.deskTop, [centerX, .92, deskZ]), box([.1, .88, .1], palette.desk, [centerX - .62, .46, deskZ - .2]), box([.1, .88, .1], palette.desk, [centerX + .62, .46, deskZ - .2]))
-  root.add(box([.48, .34, .06], palette.monitor, [centerX, 1.28, deskZ + .06]), box([.07, .24, .07], palette.monitor, [centerX, 1.1, deskZ + .06]), box([.32, .04, .2], palette.monitor, [centerX, .96, deskZ + .06]))
-  root.add(box([.62, .08, .62], palette.chair, [centerX, .5, deskZ + .72]), box([.52, .68, .1], palette.chairAccent, [centerX, .88, deskZ + .86]))
-  const plantObject: LayoutObject = { id: `${zone.id}-plant`, type: 'plant', gx: Math.min(layout.grid.w - 1, zone.gx + width - 1), gy: Math.min(layout.grid.h - 1, zone.gy + 1), rotation: 0, color: zone.color }
-  root.add(makePlant(plantObject, layout))
-  root.add(box([.07, .66, .07], palette.gold, [x0 + .55, .4, z0 + depth - .58], false), box([.34, .18, .28], palette.gold, [x0 + .55, .78, z0 + depth - .58], false))
-  addOfficeSign(root, zone, [centerX, 2.44, frontZ - .1], 2.28)
+  const deskZ = -depth / 2 + .98
+  group.add(box([1.52, .14, .68], palette.deskTop, [0, .92, deskZ]), box([.1, .88, .1], palette.desk, [-.62, .46, deskZ - .2]), box([.1, .88, .1], palette.desk, [.62, .46, deskZ - .2]))
+  group.add(box([.48, .34, .06], palette.monitor, [0, 1.28, deskZ + .06]), box([.07, .24, .07], palette.monitor, [0, 1.1, deskZ + .06]), box([.32, .04, .2], palette.monitor, [0, .96, deskZ + .06]))
+  group.add(box([.62, .08, .62], palette.chair, [0, .5, deskZ + .72]), box([.52, .68, .1], palette.chairAccent, [0, .88, deskZ + .86]))
+  const plant = makePlantModel(zone.color)
+  plant.position.set(width / 2 - .55, 0, depth / 2 - .55)
+  group.add(plant)
+  group.add(box([.07, .66, .07], palette.gold, [-width / 2 + .55, .4, depth / 2 - .58], false), box([.34, .18, .28], palette.gold, [-width / 2 + .55, .78, depth / 2 - .58], false))
+  addOfficeSign(group, zone, [0, 2.44, depth / 2 - .1], 2.28)
 }
 
 const makeAvatar = (worker: LayoutWorker, seated: boolean, frame: number) => {
@@ -307,17 +336,22 @@ const makeWorkstation = (desk: LayoutObject, chair: LayoutObject | undefined, wo
   return group
 }
 
-const makePlant = (object: LayoutObject, layout: OfficeLayout) => {
+const makePlantModel = (color?: string) => {
   const group = new THREE.Group()
-  const point = worldCell(object.gx + .5, object.gy + .5, layout)
-  group.position.set(point.x, 0, point.z)
-  group.add(box([.42, .32, .42], object.color ? new THREE.Color(object.color).getHex() : palette.pot, [0, .16, 0]))
+  group.add(box([.42, .32, .42], color ? new THREE.Color(color).getHex() : palette.pot, [0, .16, 0]))
   group.add(box([.09, .76, .09], palette.pot, [0, .7, 0]))
   for (const [x, y, z, scale] of [[-.25, 1.05, 0, 1], [.25, 1.08, .02, 1], [-.05, 1.35, 0, 1], [.12, 1.22, -.2, 1]] as Array<[number, number, number, number]>) {
     const leaf = box([.42 * scale, .08, .2 * scale], palette.plant, [x, y, z])
     leaf.rotation.z = x < 0 ? -.4 : .4
     group.add(leaf)
   }
+  return group
+}
+
+const makePlant = (object: LayoutObject, layout: OfficeLayout) => {
+  const group = makePlantModel(object.color)
+  const point = worldCell(object.gx + .5, object.gy + .5, layout)
+  group.position.set(point.x, 0, point.z)
   return group
 }
 

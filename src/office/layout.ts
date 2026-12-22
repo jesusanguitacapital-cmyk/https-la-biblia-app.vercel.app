@@ -24,6 +24,12 @@ export interface OfficeZone {
   w?: number
   h?: number
   color?: string
+  wallColor?: string
+  wallOpacity?: number
+  rotation?: number
+  doorSide?: 'front' | 'back' | 'left' | 'right'
+  doorPosition?: number
+  showWindows?: boolean
   subtitle?: string
 }
 export interface LayoutWorker {
@@ -89,15 +95,28 @@ export function sanitizeLayout(layout: OfficeLayout): OfficeLayout {
     const [fallbackW, fallbackH] = defaultZoneSizes[index] ?? [4, 3]
     const zoneW = Math.max(3, Math.min(width, Math.round(Number(zone.w) || fallbackW)))
     const zoneH = Math.max(3, Math.min(height, Math.round(Number(zone.h) || fallbackH)))
+    const rotation = [0, 90, 180, 270].includes(Number(zone.rotation)) ? Number(zone.rotation) : 0
+    const footprintW = rotation % 180 ? zoneH : zoneW
+    const footprintH = rotation % 180 ? zoneW : zoneH
+    const doorSide = ['front', 'back', 'left', 'right'].includes(String(zone.doorSide)) ? zone.doorSide : 'front'
+    const doorPosition = Math.max(0, Math.min(100, Number.isFinite(Number(zone.doorPosition)) ? Number(zone.doorPosition) : 50))
+    const wallColor = typeof zone.wallColor === 'string' && zone.wallColor ? zone.wallColor : (typeof zone.color === 'string' && zone.color ? zone.color : ['#d6a64f', '#62b8c5', '#ae75cc'][index % 3])
+    const wallOpacity = Math.max(.18, Math.min(1, Number.isFinite(Number(zone.wallOpacity)) ? Number(zone.wallOpacity) : .84))
     return {
       ...zone,
       id: String(zone.id || `zone-${index + 1}`),
       label: String(zone.label || `Oficina ${index + 1}`),
-      gx: Math.max(0, Math.min(width - zoneW, Math.round(Number(zone.gx) || 0))),
-      gy: Math.max(0, Math.min(height - zoneH, Math.round(Number(zone.gy) || 0))),
+      gx: Math.max(0, Math.min(width - footprintW, Math.round(Number(zone.gx) || 0))),
+      gy: Math.max(0, Math.min(height - footprintH, Math.round(Number(zone.gy) || 0))),
       w: zoneW,
       h: zoneH,
       color: typeof zone.color === 'string' && zone.color ? zone.color : ['#d6a64f', '#62b8c5', '#ae75cc'][index % 3],
+      wallColor,
+      wallOpacity,
+      rotation,
+      doorSide,
+      doorPosition,
+      showWindows: zone.showWindows === true,
       subtitle: typeof zone.subtitle === 'string' ? zone.subtitle : 'Oficina especializada',
     }
   }) : []

@@ -62,7 +62,7 @@ export function canPlace(layout: { grid: { w: number; h: number }; objects: Arra
   })
 }
 
-export function buildWalkGrid(layout: { grid: { w: number; h: number }; objects: Array<{ type: string; gx: number; gy: number; rotation?: number }>; zones?: Array<{ gx: number; gy: number; w?: number; h?: number }> }, catalog: Record<string, { w: number; h: number; mounted?: boolean; decal?: boolean; walkable?: boolean }>) {
+export function buildWalkGrid(layout: { grid: { w: number; h: number }; objects: Array<{ type: string; gx: number; gy: number; rotation?: number }>; zones?: Array<{ gx: number; gy: number; w?: number; h?: number; rotation?: number; doorSide?: 'front' | 'back' | 'left' | 'right'; doorPosition?: number }> }, catalog: Record<string, { w: number; h: number; mounted?: boolean; decal?: boolean; walkable?: boolean }>) {
   const grid = Array.from({ length: layout.grid.h }, () => Array(layout.grid.w).fill(true))
   for (const object of layout.objects) {
     const definition = catalog[object.type]
@@ -74,12 +74,24 @@ export function buildWalkGrid(layout: { grid: { w: number; h: number }; objects:
   for (const zone of zones) {
     const width = Math.max(3, Math.round(Number(zone.w) || 4))
     const height = Math.max(3, Math.round(Number(zone.h) || 3))
-    const doorX = zone.gx + Math.floor(width / 2)
-    const doorY = zone.gy + height - 1
-    for (let gy = zone.gy; gy < zone.gy + height; gy += 1) for (let gx = zone.gx; gx < zone.gx + width; gx += 1) {
-      const boundary = gx === zone.gx || gx === zone.gx + width - 1 || gy === zone.gy || gy === zone.gy + height - 1
+    const rotation = [0, 90, 180, 270].includes(Number(zone.rotation)) ? Number(zone.rotation) : 0
+    const footprintW = rotation % 180 ? height : width
+    const footprintH = rotation % 180 ? width : height
+    const centerX = zone.gx + footprintW / 2
+    const centerY = zone.gy + footprintH / 2
+    const doorSide = zone.doorSide ?? 'front'
+    const doorPosition = Math.max(0, Math.min(100, Number.isFinite(Number(zone.doorPosition)) ? Number(zone.doorPosition) : 50)) / 100
+    const doorWidth = 1.05
+    const localX = doorSide === 'left' ? -width / 2 : doorSide === 'right' ? width / 2 : -width / 2 + doorWidth / 2 + (width - doorWidth) * doorPosition
+    const localY = doorSide === 'back' ? -height / 2 : doorSide === 'front' ? height / 2 : -height / 2 + doorWidth / 2 + (height - doorWidth) * doorPosition
+    const radians = rotation * Math.PI / 180
+    const doorX = Math.round(centerX + Math.cos(radians) * localX + Math.sin(radians) * localY)
+    const doorY = Math.round(centerY - Math.sin(radians) * localX + Math.cos(radians) * localY)
+    for (let gy = zone.gy; gy < zone.gy + footprintH; gy += 1) for (let gx = zone.gx; gx < zone.gx + footprintW; gx += 1) {
+      const boundary = gx === zone.gx || gx === zone.gx + footprintW - 1 || gy === zone.gy || gy === zone.gy + footprintH - 1
       if (boundary && !(gx === doorX && gy === doorY) && grid[gy]?.[gx] !== undefined) grid[gy][gx] = false
     }
+    if (grid[doorY]?.[doorX] !== undefined) grid[doorY][doorX] = true
   }
   return grid
 }
